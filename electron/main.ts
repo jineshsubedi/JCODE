@@ -11,7 +11,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, Notification } from 'electron';
 
 const APP_PORT = Number(process.env.PORT ?? 3000);
 const LOCAL_URL = process.env.OPENCODE_DEV_URL ?? `http://127.0.0.1:${APP_PORT}`;
@@ -175,6 +175,21 @@ ipcMain.handle('shell:openExternal', async (_event, url: unknown) => {
     return true;
   }
   return false;
+});
+
+ipcMain.handle('notification:show', (_event, payload: unknown) => {
+  if (!Notification.isSupported()) return false;
+  const { title, body } = (payload ?? {}) as { title?: unknown; body?: unknown };
+  if (typeof title !== 'string' || typeof body !== 'string') return false;
+  const n = new Notification({ title: title.slice(0, 120), body: body.slice(0, 300) });
+  n.on('click', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+  n.show();
+  return true;
 });
 
 app.whenReady().then(() => {

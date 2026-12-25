@@ -17,11 +17,47 @@
     "telemetryEnabled": false,
     "localOnlyMode": true,
     "requireCommandApproval": true,
-    "onboardingCompleted": false
+    "onboardingCompleted": false,
+    "aiAutoApply": false,
+    "aiNotifyDesktop": true,
+    "aiNotifySound": true
   },
   "registeredWorkspaces": [],
   "lastWorkspaceId": null,
-  "chatHistory": [],
+  "chatHistory": [
+    {
+      "id": "msg-u-1798182740230",
+      "role": "user",
+      "content": "Create src/hello.ts that exports greet()",
+      "mode": "chat",
+      "timestamp": "2026-12-25T07:12:20.230Z",
+      "contextFiles": []
+    },
+    {
+      "id": "msg-a-1798182740232",
+      "role": "assistant",
+      "content": "Local ollama runtime is currently offline at `http://127.0.0.1:11434`, so no model response was generated.\n\nTo run real local inference for free with zero subscriptions:\n1. Install Ollama from https://ollama.com\n2. Pull a coding model suited to your hardware: `ollama pull qwen2.5-coder:7b`\n3. Start the server: `ollama serve` and click Refresh next to the model selector.\n\nContext prepared (0 files): none.",
+      "model": "qwen2.5-coder:7b",
+      "mode": "chat",
+      "timestamp": "2026-12-25T07:12:20.232Z"
+    },
+    {
+      "id": "msg-u-1798182790498",
+      "role": "user",
+      "content": "Create src/hello.ts that exports greet()",
+      "mode": "chat",
+      "timestamp": "2026-12-25T07:13:10.498Z",
+      "contextFiles": []
+    },
+    {
+      "id": "msg-a-1798182790500",
+      "role": "assistant",
+      "content": "Local ollama runtime is currently offline at `http://127.0.0.1:11434`, so no model response was generated.\n\nTo run real local inference for free with zero subscriptions:\n1. Install Ollama from https://ollama.com\n2. Pull a coding model suited to your hardware: `ollama pull qwen2.5-coder:7b`\n3. Start the server: `ollama serve` and click Refresh next to the model selector.\n\nContext prepared (0 files): none.",
+      "model": "qwen2.5-coder:7b",
+      "mode": "chat",
+      "timestamp": "2026-12-25T07:13:10.500Z"
+    }
+  ],
   "agentHistory": [],
   "downloadedModels": []
 }

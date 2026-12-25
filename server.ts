@@ -24,7 +24,7 @@ import {
 import { detectHardware } from './server/hardware.ts';
 import { readLocalStore, writeLocalStore } from './server/store.ts';
 import { discoverModels } from './server/modelRegistry.ts';
-import { checkRuntimeStatus, runLocalChat } from './server/runtimeProxy.ts';
+import { checkRuntimeStatus, runLocalChat, streamLocalChat } from './server/runtimeProxy.ts';
 import {
   commitGitChanges,
   getGitDiff,
@@ -587,6 +587,83 @@ async function startServer() {
             ? err.message
             : 'Local AI runtime is not reachable. Start Ollama or configure a local OpenAI-compatible endpoint.',
       });
+    }
+  });
+
+  app.post('/api/ai/chat/stream', async (req, res) => {
+    const parsed = z
+      .object({
+        model: z.string().min(1),
+        messages: z.array(
+          z.object({
+            role: z.enum(['system', 'user', 'assistant']),
+            content: z.string(),
+          })
+        ),
+        temperature: z.number().min(0).max(2).optional(),
+        contextWindow: z.number().min(512).max(131072).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid chat stream payload.' });
+      return;
+    }
+
+    const store = readLocalStore();
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const writeEvent = (evt: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`${JSON.stringify(evt)}\n`);
+      }
+    };
+
+    writeEvent({
+      type: 'start',
+      provider: store.settings.runtimeProvider,
+      endpoint: store.settings.runtimeEndpoint,
+      model: parsed.data.model,
+    });
+
+    try {
+      const result = await streamLocalChat({
+        provider: store.settings.runtimeProvider,
+        endpoint: store.settings.runtimeEndpoint,
+        model: parsed.data.model,
+        messages: parsed.data.messages,
+        temperature: parsed.data.temperature ?? store.settings.temperature,
+        contextWindow: parsed.data.contextWindow ?? store.settings.contextWindow,
+        signal: controller.signal,
+        onDelta: (text) => {
+          writeEvent({ type: 'delta', text });
+        },
+      });
+      writeEvent({
+        type: 'done',
+        model: result.model,
+        evalMs: result.evalMs,
+        tokenCount: result.tokenCount,
+      });
+    } catch (err) {
+      const aborted = controller.signal.aborted || (err instanceof Error && err.name === 'AbortError');
+      writeEvent({
+        type: aborted ? 'aborted' : 'error',
+        error: aborted
+          ? 'Generation stopped by user.'
+          : err instanceof Error
+            ? err.message
+            : 'Local AI stream failed.',
+      });
+    } finally {
+      if (!res.writableEnded) res.end();
     }
   });
 

@@ -170,3 +170,149 @@ export async function runLocalChat(params: {
     evalMs: Date.now() - started,
   };
 }
+
+/**
+ * Streams token deltas from local Ollama (NDJSON) or OpenAI-compatible/llama.cpp (SSE)
+ * runtimes so AI Activity and the chat panel reflect live progress and allow cancellation.
+ */
+export async function streamLocalChat(params: {
+  provider: 'ollama' | 'llamacpp' | 'openai-compatible';
+  endpoint: string;
+  model: string;
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  temperature: number;
+  contextWindow: number;
+  signal: AbortSignal;
+  onDelta: (text: string) => void;
+}): Promise<{ content: string; model: string; evalMs: number; tokenCount: number }> {
+  const endpoint = validateRuntimeEndpoint(params.endpoint);
+  const started = Date.now();
+  let fullContent = '';
+  let resolvedModel = params.model;
+  let tokenCount = 0;
+
+  if (params.provider === 'ollama') {
+    const res = await fetch(`${endpoint}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: params.signal,
+      body: JSON.stringify({
+        model: params.model,
+        messages: params.messages,
+        stream: true,
+        options: {
+          temperature: params.temperature,
+          num_ctx: params.contextWindow,
+        },
+      }),
+    });
+    if (!res.ok || !res.body) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`Ollama error (${res.status}): ${text || res.statusText}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed) as {
+            model?: string;
+            message?: { content?: string };
+            eval_count?: number;
+            error?: string;
+          };
+          if (parsed.error) throw new Error(parsed.error);
+          if (parsed.model) resolvedModel = parsed.model;
+          const chunk = parsed.message?.content ?? '';
+          if (chunk) {
+            fullContent += chunk;
+            tokenCount += 1;
+            params.onDelta(chunk);
+          }
+          if (typeof parsed.eval_count === 'number' && parsed.eval_count > 0) {
+            tokenCount = parsed.eval_count;
+          }
+        } catch (err) {
+          if (err instanceof Error && !err.message.includes('JSON')) {
+            throw err;
+          }
+        }
+      }
+    }
+
+    return {
+      content: fullContent,
+      model: resolvedModel,
+      evalMs: Date.now() - started,
+      tokenCount,
+    };
+  }
+
+  // OpenAI-compatible / llama.cpp SSE stream
+  const res = await fetch(`${endpoint}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: params.signal,
+    body: JSON.stringify({
+      model: params.model,
+      messages: params.messages,
+      temperature: params.temperature,
+      stream: true,
+    }),
+  });
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Runtime error (${res.status}): ${text || res.statusText}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      try {
+        const parsed = JSON.parse(payload) as {
+          model?: string;
+          choices?: Array<{ delta?: { content?: string } }>;
+        };
+        if (parsed.model) resolvedModel = parsed.model;
+        const chunk = parsed.choices?.[0]?.delta?.content ?? '';
+        if (chunk) {
+          fullContent += chunk;
+          tokenCount += 1;
+          params.onDelta(chunk);
+        }
+      } catch {
+        // Ignore partial SSE comment frames
+      }
+    }
+  }
+
+  return {
+    content: fullContent,
+    model: resolvedModel,
+    evalMs: Date.now() - started,
+    tokenCount,
+  };
+}
+

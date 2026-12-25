@@ -1,10 +1,25 @@
 import { useIdeStore } from '../../stores/useIdeStore';
+import { requestDesktopNotificationPermission } from '../../lib/notifications';
 
 export function SettingsSidebar() {
   const settings = useIdeStore((s) => s.settings);
   const updateSettings = useIdeStore((s) => s.updateSettings);
   const setOnboardingOpen = useIdeStore((s) => s.setOnboardingOpen);
   const openSpecialTab = useIdeStore((s) => s.openSpecialTab);
+  const notify = useIdeStore((s) => s.notify);
+  const notifyAiFinished = useIdeStore((s) => s.notifyAiFinished);
+
+  const handleDesktopToggle = async (checked: boolean) => {
+    await updateSettings({ aiNotifyDesktop: checked });
+    if (checked) {
+      const perm = await requestDesktopNotificationPermission();
+      if (perm === 'denied') {
+        notify('OS notification permission denied by browser settings.', 'error');
+      } else if (perm === 'unsupported') {
+        notify('OS notifications are unavailable in this environment; in-app toasts remain active.', 'info');
+      }
+    }
+  };
 
   return (
     <div className="flex h-full flex-col">
@@ -57,6 +72,56 @@ export function SettingsSidebar() {
               className="accent-[#5b8def]"
             />
           </label>
+        </section>
+
+        <section className="space-y-2.5 border-t border-[var(--color-border-hairline)] pt-4">
+          <h3 className="font-semibold text-[var(--color-ink-primary)]">AI Execution & Notifications</h3>
+          <label className="flex items-center justify-between gap-2 text-[var(--color-ink-secondary)]">
+            <span>Auto-apply AI edits</span>
+            <input
+              type="checkbox"
+              aria-label="Auto-apply AI edits"
+              checked={Boolean(settings.aiAutoApply)}
+              onChange={(e) => void updateSettings({ aiAutoApply: e.target.checked })}
+              className="accent-[#5b8def]"
+            />
+          </label>
+          <p className="text-[11px] leading-snug text-[var(--color-ink-muted)]">
+            When disabled, file edits and new files open in a side-by-side diff modal for approval first.
+          </p>
+          <label className="flex items-center justify-between gap-2 text-[var(--color-ink-secondary)]">
+            <span>OS desktop notifications</span>
+            <input
+              type="checkbox"
+              aria-label="OS desktop notifications"
+              checked={settings.aiNotifyDesktop !== false}
+              onChange={(e) => void handleDesktopToggle(e.target.checked)}
+              className="accent-[#5b8def]"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-2 text-[var(--color-ink-secondary)]">
+            <span>Completion sound chime</span>
+            <input
+              type="checkbox"
+              aria-label="Completion sound chime"
+              checked={settings.aiNotifySound !== false}
+              onChange={(e) => void updateSettings({ aiNotifySound: e.target.checked })}
+              className="accent-[#5b8def]"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() =>
+              notifyAiFinished(
+                'Local AI Finished',
+                'Sample completion notification (toast, OS alert, chime).',
+                'success'
+              )
+            }
+            className="w-full rounded border border-[var(--color-border-hairline)] px-3 py-1.5 font-medium text-[var(--color-ink-primary)] hover:bg-[var(--color-hover)]"
+          >
+            Test Notification
+          </button>
         </section>
 
         <section className="space-y-2.5 border-t border-[var(--color-border-hairline)] pt-4">

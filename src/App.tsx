@@ -154,7 +154,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-9 left-1/2 z-50 -translate-x-1/2 rounded-md border px-3.5 py-2 text-xs shadow-xl ${
+          className={`fixed top-12 left-1/2 z-50 -translate-x-1/2 rounded-md border px-3.5 py-2 text-xs shadow-xl ${
             toast.tone === 'error'
               ? 'border-[var(--color-danger)]/50 bg-[var(--color-elevated)] text-[var(--color-danger)]'
               : toast.tone === 'success'

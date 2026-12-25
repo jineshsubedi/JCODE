@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Send,
+  Square,
   Trash2,
   Wrench,
   ShieldCheck,
@@ -8,49 +9,183 @@ import {
   RefreshCw,
   Copy,
   Check,
+  FilePlus2,
+  FileEdit,
+  FileCode2,
+  AlertCircle,
 } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
 import { selectRelevantContext } from '../lib/contextManager';
 import { AGENT_TOOL_REGISTRY } from '../lib/agentTools';
+import { stripXmlFileBodiesForDisplay } from '../lib/aiFileActions';
+import type { ChatFileActionSummary } from '../types/ide';
 
-function renderMessageContent(content: string, onCopy: (text: string, key: string) => void, copiedKey: string | null) {
+interface CodeBlockProps {
+  lang: string;
+  code: string;
+  blockKey: string;
+  copiedKey: string | null;
+  onCopy: (text: string, key: string) => void;
+  onApplySnippet: (path: string, code: string) => Promise<void>;
+  defaultPath?: string;
+}
+
+function CodeBlock({
+  lang,
+  code,
+  blockKey,
+  copiedKey,
+  onCopy,
+  onApplySnippet,
+  defaultPath,
+}: CodeBlockProps) {
+  const [applying, setApplying] = useState(false);
+  const [targetPath, setTargetPath] = useState(defaultPath ?? '');
+
+  const handleApply = async () => {
+    const trimmed = targetPath.trim();
+    if (!trimmed) return;
+    await onApplySnippet(trimmed, code);
+    setApplying(false);
+  };
+
+  return (
+    <div className="my-2 overflow-hidden rounded border border-[var(--color-border-hairline)] bg-[var(--color-surface)]">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border-hairline)] px-2 py-1 text-[10px] text-[var(--color-ink-muted)]">
+        <span className="truncate font-mono">{lang || 'code'}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setTargetPath((curr) => curr || defaultPath || '');
+              setApplying((v) => !v);
+            }}
+            className="flex items-center gap-1 hover:text-[var(--color-ink-primary)]"
+          >
+            <FileCode2 className="h-3 w-3" />
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={() => onCopy(code, blockKey)}
+            className="flex items-center gap-1 hover:text-[var(--color-ink-primary)]"
+          >
+            {copiedKey === blockKey ? (
+              <Check className="h-3 w-3 text-[var(--color-nominal)]" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+            {copiedKey === blockKey ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      </div>
+      {applying && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleApply();
+          }}
+          className="flex items-center gap-1.5 border-b border-[var(--color-border-hairline)] bg-[var(--color-chrome)] px-2 py-1.5"
+        >
+          <input
+            type="text"
+            aria-label="Target file path for code snippet"
+            placeholder="relative/path.ts"
+            value={targetPath}
+            onChange={(e) => setTargetPath(e.target.value)}
+            autoFocus
+            className="min-w-0 flex-1 rounded border border-[var(--color-border-hairline)] bg-[var(--color-canvas)] px-2 py-0.5 font-mono text-[11px] text-[var(--color-ink-primary)] placeholder:text-[var(--color-ink-muted)] outline-none focus:border-[var(--color-accent)]"
+          />
+          <button
+            type="submit"
+            disabled={!targetPath.trim()}
+            className="whitespace-nowrap rounded bg-[var(--color-accent)] px-2 py-0.5 text-[10px] font-medium text-white hover:bg-[var(--color-accent-hover)] disabled:opacity-40"
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            onClick={() => setApplying(false)}
+            className="text-[10px] text-[var(--color-ink-muted)] hover:text-[var(--color-ink-primary)]"
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+      <pre className="overflow-x-auto p-2 font-mono text-[11px] leading-relaxed text-[var(--color-ink-primary)]">
+        {code}
+      </pre>
+    </div>
+  );
+}
+
+function renderMessageContent(
+  content: string,
+  msgId: string,
+  onCopy: (text: string, key: string) => void,
+  copiedKey: string | null,
+  onApplySnippet: (path: string, code: string) => Promise<void>,
+  activeFilePath?: string
+) {
   const segments = content.split(/(```[\s\S]*?```)/g);
   return segments.map((seg, idx) => {
     if (seg.startsWith('```') && seg.endsWith('```')) {
       const inner = seg.slice(3, -3);
       const newlineIdx = inner.indexOf('\n');
-      const lang = newlineIdx >= 0 ? inner.slice(0, newlineIdx).trim() : '';
+      const header = newlineIdx >= 0 ? inner.slice(0, newlineIdx).trim() : '';
       const code = newlineIdx >= 0 ? inner.slice(newlineIdx + 1) : inner;
-      const key = `code-${idx}`;
+      const key = `${msgId}-code-${idx}`;
+      const pathMatch = header.match(/(?:path|file)=([^\s]+)/i) ?? header.match(/^[\w+#.-]+:([^\s]+)$/);
+      const defaultPath = pathMatch?.[1] ?? activeFilePath;
       return (
-        <div
+        <CodeBlock
           key={key}
-          className="my-2 overflow-hidden rounded border border-[var(--color-border-hairline)] bg-[var(--color-surface)]"
-        >
-          <div className="flex items-center justify-between border-b border-[var(--color-border-hairline)] px-2 py-1 text-[10px] text-[var(--color-ink-muted)]">
-            <span className="font-mono">{lang || 'code'}</span>
-            <button
-              type="button"
-              onClick={() => onCopy(code, key)}
-              className="flex items-center gap-1 hover:text-[var(--color-ink-primary)]"
-            >
-              {copiedKey === key ? <Check className="h-3 w-3 text-[var(--color-nominal)]" /> : <Copy className="h-3 w-3" />}
-              {copiedKey === key ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-          <pre className="overflow-x-auto p-2 font-mono text-[11px] leading-relaxed text-[var(--color-ink-primary)]">
-            {code}
-          </pre>
-        </div>
+          lang={header}
+          code={code}
+          blockKey={key}
+          copiedKey={copiedKey}
+          onCopy={onCopy}
+          onApplySnippet={onApplySnippet}
+          defaultPath={defaultPath}
+        />
       );
     }
     if (!seg) return null;
     return (
-      <pre key={`txt-${idx}`} className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed">
+      <pre key={`${msgId}-txt-${idx}`} className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed">
         {seg}
       </pre>
     );
   });
+}
+
+function getFileActionMeta(act: ChatFileActionSummary) {
+  if (act.status === 'applied') {
+    return {
+      label: act.action === 'create' ? 'Created' : 'Updated',
+      color: 'text-[var(--color-nominal)]',
+      icon: act.action === 'create' ? FilePlus2 : FileEdit,
+    };
+  }
+  if (act.status === 'queued') {
+    return {
+      label: 'Awaiting review',
+      color: 'text-[var(--color-caution)]',
+      icon: act.action === 'create' ? FilePlus2 : FileEdit,
+    };
+  }
+  if (act.status === 'rejected') {
+    return {
+      label: 'Rejected',
+      color: 'text-[var(--color-ink-muted)]',
+      icon: FileEdit,
+    };
+  }
+  return {
+    label: 'Failed',
+    color: 'text-[var(--color-danger)]',
+    icon: AlertCircle,
+  };
 }
 
 export function AssistantPanel() {
@@ -60,8 +195,14 @@ export function AssistantPanel() {
   const setAssistantMode = useIdeStore((s) => s.setAssistantMode);
   const chatHistory = useIdeStore((s) => s.chatHistory);
   const chatSending = useIdeStore((s) => s.chatSending);
+  const aiRunState = useIdeStore((s) => s.aiRunState);
   const sendChatMessage = useIdeStore((s) => s.sendChatMessage);
+  const stopAiGeneration = useIdeStore((s) => s.stopAiGeneration);
   const clearChatHistory = useIdeStore((s) => s.clearChatHistory);
+  const applySnippetToFile = useIdeStore((s) => s.applySnippetToFile);
+  const diffQueue = useIdeStore((s) => s.diffQueue);
+  const setPendingDiff = useIdeStore((s) => s.setPendingDiff);
+  const openFile = useIdeStore((s) => s.openFile);
   const tabs = useIdeStore((s) => s.tabs);
   const activeTabId = useIdeStore((s) => s.activeTabId);
   const selectedCode = useIdeStore((s) => s.selectedCode);
@@ -107,6 +248,8 @@ export function AssistantPanel() {
 
   if (!open) return null;
 
+  const isRunning = chatSending || aiRunState.running;
+
   const handleCopy = (text: string, key: string) => {
     void navigator.clipboard?.writeText(text);
     setCopiedKey(key);
@@ -125,7 +268,7 @@ export function AssistantPanel() {
 
   const handleSubmit = async (overridePrompt?: string) => {
     const trimmed = (overridePrompt ?? prompt).trim();
-    if (!trimmed || chatSending) return;
+    if (!trimmed || isRunning) return;
     const includedPaths = contextPlan.included.map((i) => i.path);
     const snippetParts: string[] = [];
     if (selectedCode.trim()) {
@@ -137,6 +280,19 @@ export function AssistantPanel() {
     }
     if (!overridePrompt) setPrompt('');
     await sendChatMessage(trimmed, includedPaths, snippetParts.join('\n\n'));
+  };
+
+  const handleFileActionClick = (act: ChatFileActionSummary) => {
+    if (act.status === 'queued') {
+      const match = diffQueue.find((d) => d.path === act.path);
+      if (match) {
+        setPendingDiff(match);
+        return;
+      }
+    }
+    if (act.status === 'applied') {
+      void openFile(act.path);
+    }
   };
 
   const quickActions = [
@@ -237,7 +393,7 @@ export function AssistantPanel() {
         </div>
       </div>
 
-      {/* Local Installed Model Selector */}
+      {/* Local Installed Model Selector + Auto-apply Toggle */}
       <div className="space-y-1.5 border-b border-[var(--color-border-hairline)] bg-[var(--color-chrome)] px-2.5 py-2">
         <div className="flex items-center gap-1.5">
           <select
@@ -287,19 +443,44 @@ export function AssistantPanel() {
           </button>
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-[var(--color-ink-muted)]">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--color-ink-muted)]">
           <button
             type="button"
             onClick={() => openSpecialTab('runtime', 'Runtime Manager')}
-            className="truncate hover:text-[var(--color-ink-primary)]"
+            className="min-w-0 truncate hover:text-[var(--color-ink-primary)]"
           >
             {runtimeStatus?.online
               ? `${runtimeStatus.provider} online · ${installedModels.length} installed`
-              : `${settings.runtimeProvider} offline — configure`}
+              : `${settings.runtimeProvider} offline`}
           </button>
-          <span className="tabular-nums shrink-0 font-mono">
-            {contextPlan.totalTokens} tok
-          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(settings.aiAutoApply)}
+              title="Toggle direct file writes vs side-by-side diff approval"
+              onClick={() => {
+                const next = !settings.aiAutoApply;
+                void updateSettings({ aiAutoApply: next });
+                notify(
+                  next
+                    ? 'Auto-apply enabled: AI edits write directly to workspace.'
+                    : 'Diff review enabled: AI edits require your approval.',
+                  'info'
+                );
+              }}
+              className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                settings.aiAutoApply
+                  ? 'border-[var(--color-nominal)]/50 bg-[var(--color-nominal)]/10 text-[var(--color-nominal)]'
+                  : 'border-[var(--color-border-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink-secondary)] hover:text-[var(--color-ink-primary)]'
+              }`}
+            >
+              {settings.aiAutoApply ? 'Auto-apply' : 'Diff review'}
+            </button>
+            <span className="tabular-nums font-mono text-[10px]">
+              {contextPlan.totalTokens} tok
+            </span>
+          </div>
         </div>
       </div>
 
@@ -348,13 +529,13 @@ export function AssistantPanel() {
           <div className="space-y-3 py-4">
             <p className="font-medium text-[var(--color-ink-primary)]">
               {mode === 'agent'
-                ? 'Autonomous Agent Mode (approval-gated)'
+                ? 'Autonomous Agent Mode'
                 : 'Local Coding Assistant'}
             </p>
             <p className="leading-relaxed text-[var(--color-ink-secondary)]">
-              {mode === 'agent'
-                ? 'Describe a feature or refactor. All file edits, dependency installs, and terminal commands require your explicit approval.'
-                : 'Ask questions about your active file, explain selections, write unit tests, or review bugs using your selected local model.'}
+              {settings.aiAutoApply
+                ? 'Auto-apply is active. Proposed file edits and new files will be written directly to your workspace.'
+                : 'Describe edits or new files. Changes are queued in a side-by-side diff modal for approval before writing.'}
             </p>
             <div className="space-y-1.5">
               {[
@@ -374,29 +555,97 @@ export function AssistantPanel() {
             </div>
           </div>
         ) : (
-          chatHistory.map((msg) => (
-            <div
-              key={msg.id}
-              className={`rounded-md border p-2.5 ${
-                msg.role === 'user'
-                  ? 'border-[var(--color-accent)]/30 bg-[var(--color-elevated)] text-[var(--color-ink-primary)]'
-                  : 'border-[var(--color-border-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink-secondary)]'
-              }`}
-            >
-              <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--color-ink-muted)]">
-                <span className="truncate font-medium">
-                  {msg.role === 'user' ? 'You' : msg.model ?? 'Local Assistant'}
-                </span>
-                <span className="shrink-0">{msg.mode}</span>
+          chatHistory.map((msg) => {
+            const displayContent =
+              msg.role === 'assistant' && msg.fileActions && msg.fileActions.length > 0
+                ? stripXmlFileBodiesForDisplay(msg.content)
+                : msg.content;
+            return (
+              <div
+                key={msg.id}
+                className={`rounded-md border p-2.5 ${
+                  msg.role === 'user'
+                    ? 'border-[var(--color-accent)]/30 bg-[var(--color-elevated)] text-[var(--color-ink-primary)]'
+                    : 'border-[var(--color-border-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink-secondary)]'
+                }`}
+              >
+                <div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-[var(--color-ink-muted)]">
+                  <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
+                    {msg.streaming && (
+                      <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--color-accent)]" />
+                    )}
+                    <span className="truncate">
+                      {msg.role === 'user' ? 'You' : msg.model ?? 'Local Assistant'}
+                    </span>
+                  </span>
+                  <span className="tabular-nums shrink-0">
+                    {msg.streaming
+                      ? 'streaming'
+                      : msg.durationMs !== undefined
+                        ? `${(msg.durationMs / 1000).toFixed(1)}s`
+                        : msg.mode}
+                  </span>
+                </div>
+                {renderMessageContent(
+                  displayContent,
+                  msg.id,
+                  handleCopy,
+                  copiedKey,
+                  applySnippetToFile,
+                  activeTab?.path
+                )}
+                {msg.fileActions && msg.fileActions.length > 0 && (
+                  <div className="mt-2 space-y-1 border-t border-[var(--color-border-hairline)] pt-2">
+                    {msg.fileActions.map((act) => {
+                      const meta = getFileActionMeta(act);
+                      const Icon = meta.icon;
+                      const clickable = act.status === 'applied' || act.status === 'queued';
+                      return (
+                        <button
+                          key={`${msg.id}-${act.path}`}
+                          type="button"
+                          disabled={!clickable}
+                          onClick={() => handleFileActionClick(act)}
+                          className={`flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-[11px] ${
+                            clickable
+                              ? 'hover:bg-[var(--color-hover)]'
+                              : 'cursor-default opacity-80'
+                          }`}
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <Icon className={`h-3 w-3 shrink-0 ${meta.color}`} />
+                            <span className="truncate font-mono text-[var(--color-ink-primary)]">
+                              {act.path}
+                            </span>
+                          </span>
+                          <span className={`shrink-0 text-[10px] font-medium ${meta.color}`}>
+                            {meta.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              {renderMessageContent(msg.content, handleCopy, copiedKey)}
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
       {/* Composer */}
       <div className="border-t border-[var(--color-border-hairline)] p-2.5">
+        {isRunning && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded bg-[var(--color-canvas)] px-2 py-1 text-[11px] text-[var(--color-ink-secondary)]">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--color-accent)]" />
+              <span className="truncate">{aiRunState.stage || 'Running...'}</span>
+            </span>
+            <span className="tabular-nums shrink-0 font-mono text-[10px] text-[var(--color-ink-muted)]">
+              {aiRunState.tokenCount} tok
+            </span>
+          </div>
+        )}
+
         {/* Quick Coding Actions */}
         <div className="mb-2 flex items-center gap-1 overflow-x-auto">
           {quickActions.map((act) => (
@@ -421,8 +670,8 @@ export function AssistantPanel() {
           aria-label="Prompt local AI assistant"
           placeholder={
             mode === 'agent'
-              ? 'e.g. Implement feature with unit tests...'
-              : 'Ask about your code...'
+              ? 'e.g. Create a utility module with unit tests...'
+              : 'Ask about your code or request edits...'
           }
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
@@ -437,16 +686,28 @@ export function AssistantPanel() {
         <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--color-ink-muted)]">
           <span className="truncate">
             Context: {contextPlan.included.length} file{contextPlan.included.length === 1 ? '' : 's'}
+            {diffQueue.length > 0 ? ` · ${diffQueue.length} pending` : ''}
           </span>
-          <button
-            type="button"
-            disabled={!prompt.trim() || chatSending}
-            onClick={() => void handleSubmit()}
-            className="flex items-center gap-1.5 rounded bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--color-accent-hover)] disabled:opacity-40"
-          >
-            <Send className="h-3 w-3" />
-            {chatSending ? 'Thinking...' : mode === 'agent' ? 'Plan' : 'Send'}
-          </button>
+          {isRunning ? (
+            <button
+              type="button"
+              onClick={stopAiGeneration}
+              className="flex items-center gap-1.5 rounded border border-[var(--color-danger)]/50 bg-[var(--color-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--color-danger)] hover:bg-[var(--color-hover)]"
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+              Stop
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!prompt.trim()}
+              onClick={() => void handleSubmit()}
+              className="flex items-center gap-1.5 rounded bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--color-accent-hover)] disabled:opacity-40"
+            >
+              <Send className="h-3 w-3" />
+              {mode === 'agent' ? 'Run' : 'Send'}
+            </button>
+          )}
         </div>
       </div>
     </aside>

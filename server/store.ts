@@ -29,6 +29,9 @@ export interface LocalStoreData {
     localOnlyMode: boolean;
     requireCommandApproval: boolean;
     onboardingCompleted: boolean;
+    aiAutoApply: boolean;
+    aiNotifyDesktop: boolean;
+    aiNotifySound: boolean;
   };
   registeredWorkspaces: RegisteredWorkspace[];
   lastWorkspaceId: string | null;
@@ -82,6 +85,9 @@ export const DEFAULT_STORE: LocalStoreData = {
     localOnlyMode: true,
     requireCommandApproval: true,
     onboardingCompleted: false,
+    aiAutoApply: false,
+    aiNotifyDesktop: true,
+    aiNotifySound: true,
   },
   registeredWorkspaces: [],
   lastWorkspaceId: null,

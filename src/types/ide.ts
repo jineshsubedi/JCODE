@@ -144,6 +144,16 @@ export interface IdeSettings {
   localOnlyMode: boolean;
   requireCommandApproval: boolean;
   onboardingCompleted: boolean;
+  aiAutoApply?: boolean;
+  aiNotifyDesktop?: boolean;
+  aiNotifySound?: boolean;
+}
+
+export interface ChatFileActionSummary {
+  path: string;
+  action: 'create' | 'update';
+  status: 'applied' | 'queued' | 'rejected' | 'failed';
+  error?: string;
 }
 
 export interface ChatMessage {
@@ -154,6 +164,30 @@ export interface ChatMessage {
   mode: 'chat' | 'agent';
   timestamp: string;
   contextFiles?: string[];
+  fileActions?: ChatFileActionSummary[];
+  durationMs?: number;
+  streaming?: boolean;
+}
+
+export interface AiActivityEntry {
+  id: string;
+  runId?: string;
+  kind: 'step' | 'stream' | 'file' | 'info' | 'error' | 'done';
+  message: string;
+  path?: string;
+  elapsedMs?: number;
+  tokens?: number;
+  timestamp: string;
+}
+
+export interface AiRunState {
+  running: boolean;
+  runId: string | null;
+  model: string | null;
+  startedAt: number | null;
+  tokenCount: number;
+  streamBuffer: string;
+  stage: string;
 }
 
 export interface AgentLogEntry {
@@ -198,11 +232,14 @@ export interface TerminalEntry {
 }
 
 export interface PendingDiffApproval {
+  id?: string;
   path: string;
   title: string;
+  action?: 'create' | 'update';
   original: string;
   modified: string;
   source: 'assistant' | 'agent';
+  messageId?: string;
 }
 
 export interface PendingCommandApproval {
@@ -219,6 +256,7 @@ declare global {
       platform: string;
       openWorkspaceDialog: () => Promise<string | null>;
       openExternal?: (url: string) => Promise<boolean>;
+      showNotification?: (title: string, body: string) => Promise<boolean>;
     };
   }
 }

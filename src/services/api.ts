@@ -176,6 +176,64 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
+  streamChatWithLocalModel: async (
+    params: {
+      model: string;
+      messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+      temperature?: number;
+      contextWindow?: number;
+    },
+    handlers: {
+      signal?: AbortSignal;
+      onStart?: (info: { provider?: string; endpoint?: string; model?: string }) => void;
+      onDelta?: (text: string) => void;
+      onDone?: (info: { model?: string; evalMs?: number; tokenCount?: number }) => void;
+      onAborted?: () => void;
+      onError?: (error: string) => void;
+    }
+  ): Promise<void> => {
+    const res = await fetch('/api/ai/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: handlers.signal,
+      body: JSON.stringify(params),
+    });
+    if (!res.ok || !res.body) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error ?? `Stream request failed (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const evt = JSON.parse(trimmed) as {
+          type: 'start' | 'delta' | 'done' | 'aborted' | 'error';
+          provider?: string;
+          endpoint?: string;
+          model?: string;
+          text?: string;
+          evalMs?: number;
+          tokenCount?: number;
+          error?: string;
+        };
+        if (evt.type === 'start') handlers.onStart?.(evt);
+        else if (evt.type === 'delta' && evt.text) handlers.onDelta?.(evt.text);
+        else if (evt.type === 'done') handlers.onDone?.(evt);
+        else if (evt.type === 'aborted') handlers.onAborted?.();
+        else if (evt.type === 'error') handlers.onError?.(evt.error ?? 'Local AI stream failed.');
+      }
+    }
+  },
+
   getGitStatus: (workspace: string) =>
     requestJson<GitStatusResult>(`/api/git/status?workspace=${encodeURIComponent(workspace)}`),
 

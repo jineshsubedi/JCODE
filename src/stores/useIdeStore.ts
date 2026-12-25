@@ -2,11 +2,16 @@ import { create } from 'zustand';
 import { api } from '../services/api';
 import { analyzeFileDiagnostics } from '../lib/diagnostics';
 import { getLanguageFromPath } from '../lib/language';
+import { parseAiFileActions, sanitizeAiRelativePath } from '../lib/aiFileActions';
+import { playCompletionChime, sendDesktopNotification } from '../lib/notifications';
 import type {
   ActivityId,
   AgentLogEntry,
+  AiActivityEntry,
+  AiRunState,
   BottomTabId,
   CatalogModel,
+  ChatFileActionSummary,
   ChatMessage,
   DiagnosticItem,
   DownloadJob,
@@ -40,7 +45,36 @@ const DEFAULT_SETTINGS: IdeSettings = {
   localOnlyMode: true,
   requireCommandApproval: true,
   onboardingCompleted: false,
+  aiAutoApply: false,
+  aiNotifyDesktop: true,
+  aiNotifySound: true,
 };
+
+const IDLE_AI_RUN: AiRunState = {
+  running: false,
+  runId: null,
+  model: null,
+  startedAt: null,
+  tokenCount: 0,
+  streamBuffer: '',
+  stage: 'Idle',
+};
+
+let activeAiAbort: AbortController | null = null;
+
+function makeActivityEntry(
+  message: string,
+  kind: AiActivityEntry['kind'] = 'info',
+  extra?: Partial<Omit<AiActivityEntry, 'id' | 'kind' | 'message' | 'timestamp'>>
+): AiActivityEntry {
+  return {
+    id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    kind,
+    message,
+    timestamp: new Date().toLocaleTimeString(),
+    ...extra,
+  };
+}
 
 interface IdeState {
   ready: boolean;
@@ -71,7 +105,8 @@ interface IdeState {
   editorActionRequest: { action: 'find' | 'format'; ts: number } | null;
   diagnostics: DiagnosticItem[];
   outputLogs: string[];
-  aiActivityLogs: string[];
+  aiActivityLogs: AiActivityEntry[];
+  aiRunState: AiRunState;
   hardware: HardwareProfile | null;
   runtimeStatus: RuntimeStatus | null;
   settings: IdeSettings;
@@ -90,6 +125,7 @@ interface IdeState {
   agentHistory: AgentLogEntry[];
   gitStatus: GitStatusResult | null;
   terminalHistory: TerminalEntry[];
+  diffQueue: PendingDiffApproval[];
   pendingDiff: PendingDiffApproval | null;
   pendingDownloadModel: CatalogModel | null;
   toast: { message: string; tone: 'info' | 'error' | 'success' } | null;
@@ -114,8 +150,14 @@ interface IdeState {
   toggleFolder: (path: string) => void;
   collapseAllFolders: () => void;
   notify: (message: string, tone?: 'info' | 'error' | 'success') => void;
+  notifyAiFinished: (title: string, body: string, tone?: 'success' | 'error') => void;
   logOutput: (line: string) => void;
-  logAiActivity: (line: string) => void;
+  logAiActivity: (
+    message: string,
+    kind?: AiActivityEntry['kind'],
+    extra?: Partial<Omit<AiActivityEntry, 'id' | 'kind' | 'message' | 'timestamp'>>
+  ) => void;
+  clearAiActivity: () => void;
 
   refreshTree: () => Promise<void>;
   switchWorkspace: (id: string) => Promise<void>;
@@ -150,10 +192,15 @@ interface IdeState {
   runTerminalCommand: (command: string) => Promise<void>;
   clearTerminal: () => void;
   sendChatMessage: (prompt: string, contextFiles: string[], contextSnippet: string) => Promise<void>;
+  stopAiGeneration: () => void;
   clearChatHistory: () => Promise<void>;
   recordAgentAction: (entry: Omit<AgentLogEntry, 'id' | 'timestamp'>) => Promise<void>;
   setPendingDiff: (diff: PendingDiffApproval | null) => void;
   applyPendingDiff: () => Promise<void>;
+  rejectPendingDiff: () => Promise<void>;
+  approveAllDiffs: () => Promise<void>;
+  cyclePendingDiff: (direction: -1 | 1) => void;
+  applySnippetToFile: (rawPath: string, content: string) => Promise<void>;
 }
 
 export const useIdeStore = create<IdeState>((set, get) => ({
@@ -185,7 +232,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   editorActionRequest: null,
   diagnostics: [],
   outputLogs: ['OpenCode Studio initialized (local-first mode, telemetry disabled).'],
-  aiActivityLogs: ['Ready. Waiting for local AI runtime connection.'],
+  aiActivityLogs: [makeActivityEntry('Ready. Waiting for local AI runtime connection.', 'info')],
+  aiRunState: { ...IDLE_AI_RUN },
   hardware: null,
   runtimeStatus: null,
   settings: DEFAULT_SETTINGS,
@@ -204,6 +252,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   agentHistory: [],
   gitStatus: null,
   terminalHistory: [],
+  diffQueue: [],
   pendingDiff: null,
   pendingDownloadModel: null,
   toast: null,
@@ -239,7 +288,6 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         }
       }
 
-      // Auto-expand top-level src folder if present for nicer UX
       const initialExpanded: Record<string, boolean> = {};
       for (const node of tree) {
         if (node.type === 'folder' && (node.name === 'src' || node.name === 'app' || node.name === 'lib')) {
@@ -255,14 +303,16 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         activeWorkspacePath: workspacePath,
         fileTree: tree,
         expandedFolders: initialExpanded,
-        settings: storeRes.settings,
+        settings: {
+          ...DEFAULT_SETTINGS,
+          ...storeRes.settings,
+        },
         chatHistory: storeRes.chatHistory,
         agentHistory: storeRes.agentHistory,
         hardware: hwRes,
         onboardingOpen: autostart ? false : !storeRes.settings.onboardingCompleted,
       });
 
-      // Open README or first code file automatically only if a workspace is already open
       if (activeWs && tree.length > 0) {
         const flatFiles: string[] = [];
         const walk = (nodes: FileNode[]) => {
@@ -345,14 +395,34 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     set({ toast: { message, tone } });
     setTimeout(() => {
       if (get().toast?.message === message) set({ toast: null });
-    }, 3600);
+    }, 4500);
+  },
+
+  notifyAiFinished: (title, body, tone = 'success') => {
+    get().notify(`${title}: ${body}`, tone);
+    const { aiNotifyDesktop, aiNotifySound } = get().settings;
+    if (aiNotifySound !== false) {
+      playCompletionChime(tone);
+    }
+    if (aiNotifyDesktop !== false) {
+      sendDesktopNotification(title, body);
+    }
   },
 
   logOutput: (line) =>
-    set((s) => ({ outputLogs: [...s.outputLogs.slice(-150), `[${new Date().toLocaleTimeString()}] ${line}`] })),
+    set((s) => ({
+      outputLogs: [...s.outputLogs.slice(-150), `[${new Date().toLocaleTimeString()}] ${line}`],
+    })),
 
-  logAiActivity: (line) =>
-    set((s) => ({ aiActivityLogs: [...s.aiActivityLogs.slice(-150), `[${new Date().toLocaleTimeString()}] ${line}`] })),
+  logAiActivity: (message, kind = 'info', extra) =>
+    set((s) => ({
+      aiActivityLogs: [
+        ...s.aiActivityLogs.slice(-300),
+        makeActivityEntry(message, kind, extra),
+      ],
+    })),
+
+  clearAiActivity: () => set({ aiActivityLogs: [] }),
 
   refreshTree: async () => {
     const ws = get().activeWorkspace;
@@ -624,20 +694,21 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     const { runtimeProvider, runtimeEndpoint, defaultChatModel } = get().settings;
     const status = await api.checkRuntime(runtimeProvider, runtimeEndpoint);
     set({ runtimeStatus: status });
-    // If the user's configured default isn't installed locally but another model IS installed, suggest cleanly
     if (
       status.online &&
       status.models.length > 0 &&
       !status.models.some((m) => m.name === defaultChatModel)
     ) {
       get().logAiActivity(
-        `Connected to ${status.provider} (${status.models.length} local model(s)). Pick an installed model in the Chat selector.`
+        `Connected to ${status.provider} (${status.models.length} local model(s)). Pick an installed model in the Chat selector.`,
+        'info'
       );
     } else {
       get().logAiActivity(
         status.online
           ? `Connected to ${status.provider} (${status.version ?? 'ready'}) with ${status.models.length} local model(s).`
-          : `${status.provider} offline at ${status.endpoint}.`
+          : `${status.provider} offline at ${status.endpoint}.`,
+        status.online ? 'info' : 'error'
       );
     }
   },
@@ -691,7 +762,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   updateSettings: async (patch) => {
     try {
       const res = await api.updateSettings(patch);
-      set({ settings: res.settings });
+      set({ settings: { ...DEFAULT_SETTINGS, ...res.settings } });
       if (patch.theme) {
         if (patch.theme === 'light') {
           document.documentElement.classList.add('light-theme');
@@ -827,8 +898,16 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
   clearTerminal: () => set({ terminalHistory: [] }),
 
+  stopAiGeneration: () => {
+    if (activeAiAbort) {
+      activeAiAbort.abort();
+      activeAiAbort = null;
+    }
+  },
+
   sendChatMessage: async (prompt, contextFiles, contextSnippet) => {
     const mode = get().assistantMode;
+    const runId = `run-${Date.now()}`;
     const userMsg: ChatMessage = {
       id: `msg-u-${Date.now()}`,
       role: 'user',
@@ -837,11 +916,35 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       timestamp: new Date().toISOString(),
       contextFiles,
     };
-    set((s) => ({ chatHistory: [...s.chatHistory, userMsg], chatSending: true }));
+
+    const {
+      defaultChatModel,
+      temperature,
+      contextWindow,
+      runtimeEndpoint,
+      runtimeProvider,
+      aiAutoApply,
+    } = get().settings;
+    const runtime = get().runtimeStatus;
+
+    set((s) => ({
+      chatHistory: [...s.chatHistory, userMsg],
+      chatSending: true,
+      bottomTab: 'ai-activity',
+      bottomPanelOpen: true,
+    }));
     void api.saveChatMessage(userMsg);
 
-    const { defaultChatModel, temperature, contextWindow, runtimeEndpoint, runtimeProvider } = get().settings;
-    const runtime = get().runtimeStatus;
+    get().logAiActivity(
+      `Started ${mode} request (${prompt.slice(0, 80)}${prompt.length > 80 ? '...' : ''})`,
+      'step',
+      { runId }
+    );
+    get().logAiActivity(
+      `Context prepared: ${contextFiles.length} file(s)${contextFiles.length ? ` (${contextFiles.join(', ')})` : ''}.`,
+      'step',
+      { runId }
+    );
 
     if (!runtime?.online) {
       const offlineMsg: ChatMessage = {
@@ -863,53 +966,329 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       };
       set((s) => ({ chatHistory: [...s.chatHistory, offlineMsg], chatSending: false }));
       void api.saveChatMessage(offlineMsg);
-      get().logAiActivity(`Blocked inference: ${runtimeProvider} offline at ${runtimeEndpoint}`);
+      get().logAiActivity(
+        `Blocked inference: ${runtimeProvider} offline at ${runtimeEndpoint}`,
+        'error',
+        { runId }
+      );
+      get().notifyAiFinished('Local AI Offline', `${runtimeProvider} is not reachable at ${runtimeEndpoint}.`, 'error');
       return;
     }
 
-    // Honor the user's explicitly selected local model; fall back only if not installed
     const installedMatch = runtime.models.find((m) => m.name === defaultChatModel);
     const activeModel = installedMatch?.name ?? runtime.models[0]?.name ?? defaultChatModel;
+    const assistantMsgId = `msg-a-${Date.now()}`;
+    const startedAt = Date.now();
+    let streamedContent = '';
+    let streamedChunks = 0;
+
+    // Insert placeholder streaming assistant message
+    set((s) => ({
+      chatHistory: [
+        ...s.chatHistory,
+        {
+          id: assistantMsgId,
+          role: 'assistant',
+          content: '',
+          model: activeModel,
+          mode,
+          timestamp: new Date().toISOString(),
+          streaming: true,
+        },
+      ],
+      aiRunState: {
+        running: true,
+        runId,
+        model: activeModel,
+        startedAt,
+        tokenCount: 0,
+        streamBuffer: '',
+        stage: `Connecting to ${runtimeProvider}...`,
+      },
+    }));
+
+    const ws = get().activeWorkspace;
+    const systemPrompt = ws
+      ? [
+          mode === 'agent'
+            ? 'You are OpenCode Studio Agent running locally inside a code editor.'
+            : 'You are OpenCode Studio coding assistant running locally inside a code editor.',
+          'When the user asks you to create or modify files, output each file using this exact format with the FULL file contents (no placeholders or ellipses):',
+          '<file path="relative/path/to/file.ext" action="create">',
+          '...complete file content...',
+          '</file>',
+          'Use action="create" for new files and action="update" for existing files. Use only workspace-relative paths.',
+          'Include a brief explanation outside the <file> tags. If the user only asks a question, reply normally without <file> tags.',
+        ].join('\n')
+      : 'You are OpenCode Studio coding assistant running locally. Give concise, accurate engineering answers.';
+
+    const controller = new AbortController();
+    activeAiAbort = controller;
+
+    let finalModel = activeModel;
+    let finalEvalMs = 0;
+    let finalTokens = 0;
+    let wasAborted = false;
+    let streamError: string | null = null;
 
     try {
-      const systemPrompt =
-        mode === 'agent'
-          ? 'You are OpenCode Studio Agent running locally. Produce a clear step-by-step plan, list files to change, propose exact code edits, and specify any terminal commands for explicit user approval.'
-          : 'You are OpenCode Studio coding assistant running locally. Give concise, accurate engineering answers grounded in the supplied workspace context.';
-      const res = await api.chatWithLocalModel({
-        model: activeModel,
-        temperature,
-        contextWindow,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          {
-            role: 'user',
-            content: contextSnippet ? `Context:\n${contextSnippet}\n\nRequest:\n${prompt}` : prompt,
+      await api.streamChatWithLocalModel(
+        {
+          model: activeModel,
+          temperature,
+          contextWindow,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            {
+              role: 'user',
+              content: contextSnippet ? `Context:\n${contextSnippet}\n\nRequest:\n${prompt}` : prompt,
+            },
+          ],
+        },
+        {
+          signal: controller.signal,
+          onStart: (info) => {
+            get().logAiActivity(
+              `Connected to ${info.provider ?? runtimeProvider} (${info.model ?? activeModel}). Waiting for first token...`,
+              'step',
+              { runId }
+            );
+            set((s) => ({
+              aiRunState: { ...s.aiRunState, stage: 'Generating...' },
+            }));
           },
-        ],
-      });
-      const reply: ChatMessage = {
-        id: `msg-a-${Date.now()}`,
-        role: 'assistant',
-        content: res.content,
-        model: res.model || activeModel,
-        mode,
-        timestamp: new Date().toISOString(),
-      };
-      set((s) => ({ chatHistory: [...s.chatHistory, reply], chatSending: false }));
-      void api.saveChatMessage(reply);
-      get().logAiActivity(`Completed ${mode} response via ${reply.model} in ${res.evalMs ?? 0}ms.`);
+          onDelta: (text) => {
+            streamedContent += text;
+            streamedChunks += 1;
+            const elapsedMs = Date.now() - startedAt;
+            set((s) => ({
+              chatHistory: s.chatHistory.map((m) =>
+                m.id === assistantMsgId ? { ...m, content: streamedContent } : m
+              ),
+              aiRunState: {
+                ...s.aiRunState,
+                tokenCount: streamedChunks,
+                streamBuffer: streamedContent,
+                stage: `Streaming (${streamedChunks} tokens · ${(elapsedMs / 1000).toFixed(1)}s)`,
+              },
+            }));
+            if (streamedChunks === 1 || streamedChunks % 40 === 0) {
+              get().logAiActivity(
+                streamedChunks === 1
+                  ? 'Receiving live token stream from local model.'
+                  : `Streaming progress: ${streamedChunks} tokens (${streamedContent.length} chars) in ${(elapsedMs / 1000).toFixed(1)}s`,
+                'stream',
+                { runId, elapsedMs, tokens: streamedChunks }
+              );
+            }
+          },
+          onDone: (info) => {
+            finalModel = info.model ?? activeModel;
+            finalEvalMs = info.evalMs ?? Date.now() - startedAt;
+            finalTokens = info.tokenCount ?? streamedChunks;
+          },
+          onAborted: () => {
+            wasAborted = true;
+          },
+          onError: (err) => {
+            streamError = err;
+          },
+        }
+      );
     } catch (err) {
-      const errMsg: ChatMessage = {
-        id: `msg-a-${Date.now()}`,
-        role: 'assistant',
-        content: err instanceof Error ? err.message : 'Local inference failed.',
-        mode,
-        model: activeModel,
-        timestamp: new Date().toISOString(),
-      };
-      set((s) => ({ chatHistory: [...s.chatHistory, errMsg], chatSending: false }));
+      if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        wasAborted = true;
+      } else {
+        streamError = err instanceof Error ? err.message : 'Local inference failed.';
+      }
+    } finally {
+      if (activeAiAbort === controller) {
+        activeAiAbort = null;
+      }
     }
+
+    const totalMs = finalEvalMs || Date.now() - startedAt;
+
+    if (wasAborted) {
+      set((s) => ({
+        chatSending: false,
+        aiRunState: { ...IDLE_AI_RUN },
+        chatHistory: s.chatHistory.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                content: streamedContent || 'Generation stopped by user.',
+                streaming: false,
+                durationMs: totalMs,
+              }
+            : m
+        ),
+      }));
+      get().logAiActivity(`Generation aborted by user after ${(totalMs / 1000).toFixed(1)}s.`, 'error', {
+        runId,
+        elapsedMs: totalMs,
+      });
+      get().notify('Local AI generation stopped.', 'info');
+      return;
+    }
+
+    if (streamError) {
+      set((s) => ({
+        chatSending: false,
+        aiRunState: { ...IDLE_AI_RUN },
+        chatHistory: s.chatHistory.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                content: streamedContent
+                  ? `${streamedContent}\n\n[Error: ${streamError}]`
+                  : streamError!,
+                streaming: false,
+                durationMs: totalMs,
+              }
+            : m
+        ),
+      }));
+      get().logAiActivity(`Inference failed: ${streamError}`, 'error', { runId, elapsedMs: totalMs });
+      get().notifyAiFinished('Local AI Error', streamError, 'error');
+      return;
+    }
+
+    // Parse proposed file creates/edits from model output
+    const fileActionSummaries: ChatFileActionSummary[] = [];
+    const newDiffItems: PendingDiffApproval[] = [];
+
+    if (ws) {
+      const parsedActions = parseAiFileActions(streamedContent);
+      if (parsedActions.length > 0) {
+        get().logAiActivity(
+          `Detected ${parsedActions.length} file action(s) in model response.`,
+          'step',
+          { runId }
+        );
+
+        for (const act of parsedActions) {
+          let exists = false;
+          let original = '';
+          try {
+            const existing = await api.readFile(ws, act.path);
+            exists = true;
+            original = existing.content;
+          } catch {
+            exists = false;
+            original = '';
+          }
+
+          const effectiveAction: 'create' | 'update' = exists ? 'update' : 'create';
+
+          if (aiAutoApply) {
+            try {
+              await api.writeFile(ws, act.path, act.content);
+              // Update open tab or open newly written file
+              const tabId = `file:${act.path}`;
+              const openTab = get().tabs.find((t) => t.id === tabId);
+              if (openTab) {
+                set((s) => ({
+                  tabs: s.tabs.map((t) =>
+                    t.id === tabId
+                      ? { ...t, content: act.content, savedContent: act.content, dirty: false }
+                      : t
+                  ),
+                }));
+              }
+              fileActionSummaries.push({ path: act.path, action: effectiveAction, status: 'applied' });
+              get().logAiActivity(
+                `${effectiveAction === 'create' ? 'Created' : 'Updated'} ${act.path} (auto-applied)`,
+                'file',
+                { runId, path: act.path }
+              );
+              await get().recordAgentAction({
+                tool: effectiveAction === 'create' ? 'write_file' : 'edit_file',
+                summary: `Auto-applied ${effectiveAction} on ${act.path}`,
+                status: 'executed',
+              });
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : 'Write failed.';
+              fileActionSummaries.push({
+                path: act.path,
+                action: effectiveAction,
+                status: 'failed',
+                error: msg,
+              });
+              get().logAiActivity(`Failed to write ${act.path}: ${msg}`, 'error', {
+                runId,
+                path: act.path,
+              });
+            }
+          } else {
+            newDiffItems.push({
+              id: `diff-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              path: act.path,
+              action: effectiveAction,
+              title:
+                effectiveAction === 'create'
+                  ? `Review New File: ${act.path}`
+                  : `Review Changes: ${act.path}`,
+              original,
+              modified: act.content,
+              source: mode === 'agent' ? 'agent' : 'assistant',
+              messageId: assistantMsgId,
+            });
+            fileActionSummaries.push({ path: act.path, action: effectiveAction, status: 'queued' });
+            get().logAiActivity(
+              `Queued ${effectiveAction} for diff review: ${act.path}`,
+              'file',
+              { runId, path: act.path }
+            );
+          }
+        }
+
+        if (aiAutoApply && fileActionSummaries.some((a) => a.status === 'applied')) {
+          await get().refreshTree();
+          void get().refreshGit();
+          const firstApplied = fileActionSummaries.find((a) => a.status === 'applied');
+          if (firstApplied) {
+            await get().openFile(firstApplied.path);
+          }
+        }
+      }
+    }
+
+    const finalMsg: ChatMessage = {
+      id: assistantMsgId,
+      role: 'assistant',
+      content: streamedContent,
+      model: finalModel,
+      mode,
+      timestamp: new Date().toISOString(),
+      fileActions: fileActionSummaries.length > 0 ? fileActionSummaries : undefined,
+      durationMs: totalMs,
+      streaming: false,
+    };
+
+    set((s) => {
+      const nextQueue = [...s.diffQueue, ...newDiffItems];
+      return {
+        chatSending: false,
+        aiRunState: { ...IDLE_AI_RUN },
+        chatHistory: s.chatHistory.map((m) => (m.id === assistantMsgId ? finalMsg : m)),
+        diffQueue: nextQueue,
+        pendingDiff: nextQueue[0] ?? null,
+      };
+    });
+    void api.saveChatMessage(finalMsg);
+
+    const appliedCount = fileActionSummaries.filter((a) => a.status === 'applied').length;
+    const queuedCount = fileActionSummaries.filter((a) => a.status === 'queued').length;
+    const durationSec = (totalMs / 1000).toFixed(1);
+    const summaryParts = [`${finalModel} finished in ${durationSec}s`];
+    if (finalTokens > 0) summaryParts.push(`${finalTokens} tok`);
+    if (appliedCount > 0) summaryParts.push(`${appliedCount} file(s) applied`);
+    if (queuedCount > 0) summaryParts.push(`${queuedCount} awaiting diff approval`);
+
+    const summary = summaryParts.join(' · ');
+    get().logAiActivity(summary, 'done', { runId, elapsedMs: totalMs, tokens: finalTokens });
+    get().notifyAiFinished('Local AI Finished', summary, 'success');
   },
 
   clearChatHistory: async () => {
@@ -927,30 +1306,219 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     void api.saveAgentLog(full);
   },
 
-  setPendingDiff: (diff) => set({ pendingDiff: diff }),
+  setPendingDiff: (diff) =>
+    set((s) => {
+      if (!diff) {
+        const nextQueue = s.diffQueue.slice(1);
+        return { diffQueue: nextQueue, pendingDiff: nextQueue[0] ?? null };
+      }
+      const existing = s.diffQueue.find(
+        (d) => (diff.id && d.id === diff.id) || d.path === diff.path
+      );
+      if (existing) {
+        return { pendingDiff: existing };
+      }
+      const nextQueue = [{ ...diff, id: diff.id ?? `diff-${Date.now()}` }, ...s.diffQueue];
+      return { diffQueue: nextQueue, pendingDiff: nextQueue[0] };
+    }),
+
+  cyclePendingDiff: (direction) =>
+    set((s) => {
+      if (s.diffQueue.length <= 1) return s;
+      const currentIdx = s.pendingDiff
+        ? s.diffQueue.findIndex((d) => d.id === s.pendingDiff?.id || d.path === s.pendingDiff?.path)
+        : 0;
+      const nextIdx = (currentIdx + direction + s.diffQueue.length) % s.diffQueue.length;
+      return { pendingDiff: s.diffQueue[nextIdx] };
+    }),
 
   applyPendingDiff: async () => {
     const diff = get().pendingDiff;
     if (!diff) return;
-    await api.writeFile(get().activeWorkspace, diff.path, diff.modified);
-    await get().openFile(diff.path);
-    const tab = get().tabs.find((t) => t.path === diff.path);
-    if (tab) {
-      set((s) => ({
-        tabs: s.tabs.map((t) =>
-          t.id === tab.id ? { ...t, content: diff.modified, savedContent: diff.modified, dirty: false } : t
-        ),
-        pendingDiff: null,
-      }));
-    } else {
-      set({ pendingDiff: null });
+    const ws = get().activeWorkspace;
+    if (!ws) {
+      get().notify('Open a local folder first before applying file changes.', 'error');
+      return;
     }
+    try {
+      await api.writeFile(ws, diff.path, diff.modified);
+      await get().refreshTree();
+      await get().openFile(diff.path);
+      const tab = get().tabs.find((t) => t.path === diff.path);
+      set((s) => {
+        const remaining = s.diffQueue.filter((item) =>
+          diff.id ? item.id !== diff.id : item.path !== diff.path
+        );
+        return {
+          tabs: tab
+            ? s.tabs.map((t) =>
+                t.id === tab.id ? { ...t, content: diff.modified, savedContent: diff.modified, dirty: false } : t
+              )
+            : s.tabs,
+          chatHistory: diff.messageId
+            ? s.chatHistory.map((m) =>
+                m.id === diff.messageId && m.fileActions
+                  ? {
+                      ...m,
+                      fileActions: m.fileActions.map((fa) =>
+                        fa.path === diff.path ? { ...fa, status: 'applied' } : fa
+                      ),
+                    }
+                  : m
+              )
+            : s.chatHistory,
+          diffQueue: remaining,
+          pendingDiff: remaining[0] ?? null,
+        };
+      });
+      await get().recordAgentAction({
+        tool: diff.action === 'create' ? 'write_file' : 'edit_file',
+        summary: `Approved ${diff.action ?? 'edit'} on ${diff.path}`,
+        status: 'approved',
+      });
+      get().logAiActivity(
+        `${diff.action === 'create' ? 'Created' : 'Updated'} ${diff.path} (diff approved).`,
+        'file',
+        { path: diff.path }
+      );
+      void get().refreshGit();
+      get().notify(`Applied changes to ${diff.path}`, 'success');
+    } catch (err) {
+      get().notify(err instanceof Error ? err.message : 'Failed to write file.', 'error');
+    }
+  },
+
+  rejectPendingDiff: async () => {
+    const diff = get().pendingDiff;
+    if (!diff) return;
+    set((s) => {
+      const remaining = s.diffQueue.filter((item) =>
+        diff.id ? item.id !== diff.id : item.path !== diff.path
+      );
+      return {
+        chatHistory: diff.messageId
+          ? s.chatHistory.map((m) =>
+              m.id === diff.messageId && m.fileActions
+                ? {
+                    ...m,
+                    fileActions: m.fileActions.map((fa) =>
+                      fa.path === diff.path ? { ...fa, status: 'rejected' } : fa
+                    ),
+                  }
+                : m
+            )
+          : s.chatHistory,
+        diffQueue: remaining,
+        pendingDiff: remaining[0] ?? null,
+      };
+    });
     await get().recordAgentAction({
       tool: 'edit_file',
-      summary: `Approved diff on ${diff.path}`,
-      status: 'approved',
+      summary: `Rejected diff on ${diff.path}`,
+      status: 'rejected',
     });
+    get().logAiActivity(`Rejected proposed changes to ${diff.path}.`, 'info', { path: diff.path });
+  },
+
+  approveAllDiffs: async () => {
+    const queue = [...get().diffQueue];
+    const ws = get().activeWorkspace;
+    if (!ws || queue.length === 0) return;
+
+    let applied = 0;
+    for (const diff of queue) {
+      try {
+        await api.writeFile(ws, diff.path, diff.modified);
+        applied += 1;
+        get().logAiActivity(
+          `${diff.action === 'create' ? 'Created' : 'Updated'} ${diff.path} (batch approved).`,
+          'file',
+          { path: diff.path }
+        );
+        await get().recordAgentAction({
+          tool: diff.action === 'create' ? 'write_file' : 'edit_file',
+          summary: `Batch-approved ${diff.action ?? 'edit'} on ${diff.path}`,
+          status: 'approved',
+        });
+      } catch (err) {
+        get().logAiActivity(
+          `Failed applying ${diff.path}: ${err instanceof Error ? err.message : 'Write failed.'}`,
+          'error',
+          { path: diff.path }
+        );
+      }
+    }
+
+    const appliedPaths = new Set(queue.map((d) => d.path));
+    await get().refreshTree();
     void get().refreshGit();
-    get().notify(`Applied approved changes to ${diff.path}`, 'success');
+    set((s) => ({
+      tabs: s.tabs.map((t) => {
+        const hit = queue.find((d) => d.path === t.path);
+        return hit ? { ...t, content: hit.modified, savedContent: hit.modified, dirty: false } : t;
+      }),
+      chatHistory: s.chatHistory.map((m) =>
+        m.fileActions
+          ? {
+              ...m,
+              fileActions: m.fileActions.map((fa) =>
+                appliedPaths.has(fa.path) && fa.status === 'queued'
+                  ? { ...fa, status: 'applied' }
+                  : fa
+              ),
+            }
+          : m
+      ),
+      diffQueue: [],
+      pendingDiff: null,
+    }));
+    if (queue[0]) await get().openFile(queue[0].path);
+    get().notify(`Applied ${applied} file change(s).`, 'success');
+  },
+
+  applySnippetToFile: async (rawPath, content) => {
+    const ws = get().activeWorkspace;
+    if (!ws) {
+      get().notify('Open a local folder first before applying code.', 'error');
+      return;
+    }
+    const safePath = sanitizeAiRelativePath(rawPath);
+    if (!safePath) {
+      get().notify('Invalid relative file path.', 'error');
+      return;
+    }
+
+    let exists = false;
+    let original = '';
+    try {
+      const res = await api.readFile(ws, safePath);
+      exists = true;
+      original = res.content;
+    } catch {
+      exists = false;
+    }
+
+    if (get().settings.aiAutoApply) {
+      await api.writeFile(ws, safePath, content.endsWith('\n') ? content : `${content}\n`);
+      await get().refreshTree();
+      await get().openFile(safePath);
+      void get().refreshGit();
+      get().logAiActivity(
+        `${exists ? 'Updated' : 'Created'} ${safePath} from chat code block.`,
+        'file',
+        { path: safePath }
+      );
+      get().notify(`${exists ? 'Updated' : 'Created'} ${safePath}`, 'success');
+      return;
+    }
+
+    get().setPendingDiff({
+      path: safePath,
+      action: exists ? 'update' : 'create',
+      title: exists ? `Review Snippet Update: ${safePath}` : `Review New File: ${safePath}`,
+      original,
+      modified: content.endsWith('\n') ? content : `${content}\n`,
+      source: 'assistant',
+    });
   },
 }));

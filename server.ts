@@ -398,7 +398,12 @@ async function startServer() {
   // --- Model Marketplace (Dynamic Hugging Face Hub Discovery) ---
   app.get('/api/models/discover', async (req, res) => {
     const query = String(req.query.q ?? '');
-    const data = await discoverModels(query);
+    const limit = Number(req.query.limit ?? 24);
+    const offset = Number(req.query.offset ?? 0);
+    const data = await discoverModels(query, {
+      limit: Number.isFinite(limit) ? limit : 24,
+      offset: Number.isFinite(offset) ? offset : 0,
+    });
     res.json(data);
   });
 

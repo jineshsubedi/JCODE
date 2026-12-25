@@ -102,10 +102,18 @@ export const api = {
       body: JSON.stringify(entry),
     }),
 
-  discoverModels: (query: string) =>
-    requestJson<{ models: CatalogModel[]; registryStatus: 'live' | 'offline-fallback'; sourceNote: string }>(
-      `/api/models/discover?q=${encodeURIComponent(query)}`
-    ),
+  discoverModels: (query: string, options?: { limit?: number; offset?: number }) => {
+    const params = new URLSearchParams({ q: query });
+    if (options?.limit !== undefined) params.set('limit', String(options.limit));
+    if (options?.offset !== undefined) params.set('offset', String(options.offset));
+    return requestJson<{
+      models: CatalogModel[];
+      registryStatus: 'live' | 'offline-fallback';
+      sourceNote: string;
+      hasMore?: boolean;
+      nextOffset?: number;
+    }>(`/api/models/discover?${params.toString()}`);
+  },
 
   checkRuntime: (provider: IdeSettings['runtimeProvider'], endpoint: string) =>
     requestJson<RuntimeStatus>(

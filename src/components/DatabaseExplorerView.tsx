@@ -7,7 +7,7 @@ export function DatabaseExplorerView() {
   const workspaces = useIdeStore((s) => s.workspaces);
 
   return (
-    <div className="flex flex-1 flex-col gap-6 overflow-y-auto bg-[var(--color-canvas)] p-6">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain bg-[var(--color-canvas)] p-6 pb-12">
       <div className="space-y-1">
         <h1 className="font-[var(--font-display)] text-lg font-semibold text-[var(--color-ink-primary)]">
           Database Explorer

@@ -185,7 +185,7 @@ OpenCode Studio includes a hardened Electron shell under `electron/` (`contextIs
    - **Windows**: `.exe` (NSIS installer)
    - **macOS**: `.dmg` (Apple Silicon & Intel)
 
-See `electron/README.md` for additional desktop packaging notes.
+See [`electron/README.md`](./electron/README.md) for the **complete Linux Electron installation, configuration, `.AppImage`/`.deb`/`.rpm` packaging, `.desktop` launcher, and troubleshooting guide**.
 
 ---
 

@@ -22,8 +22,8 @@ export function RuntimeManagerView() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[var(--color-canvas)]">
-      <div className="mx-auto w-full max-w-4xl space-y-6 p-6">
+    <div className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-[var(--color-canvas)]">
+      <div className="mx-auto w-full max-w-4xl space-y-6 p-6 pb-12">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--color-border-hairline)] pb-5">
           <div>
             <h1 className="font-[var(--font-display)] text-2xl font-semibold tracking-tight text-[var(--color-ink-primary)]">

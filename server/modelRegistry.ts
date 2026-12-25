@@ -227,6 +227,174 @@ const OFFLINE_FAMILY_INDEX: CatalogModel[] = [
     source: 'offline-index',
   },
   {
+    id: 'qwen-coder-2.5-0.5b',
+    name: 'Qwen2.5 Coder 0.5B',
+    family: 'Qwen Coder',
+    provider: 'Alibaba / Qwen',
+    ollamaTag: 'qwen2.5-coder:0.5b',
+    hfRepo: 'Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF',
+    parametersB: 0.5,
+    parametersLabel: '0.5B',
+    quantizations: [
+      { label: 'Q4_K_M', sizeGb: 0.4, bitsPerWeight: 4.8 },
+      { label: 'Q8_0', sizeGb: 0.6, bitsPerWeight: 8.5 },
+    ],
+    defaultQuantization: 'Q4_K_M',
+    contextWindow: 32768,
+    license: 'Apache-2.0',
+    categories: ['completion', 'general-coding'],
+    runtimeCompatibility: ['ollama', 'llama.cpp'],
+    description: 'Ultra-compact fill-in-the-middle coding model for low-RAM laptops and instant keystroke autocomplete.',
+    source: 'offline-index',
+  },
+  {
+    id: 'qwen-coder-2.5-32b',
+    name: 'Qwen2.5 Coder 32B',
+    family: 'Qwen Coder',
+    provider: 'Alibaba / Qwen',
+    ollamaTag: 'qwen2.5-coder:32b',
+    hfRepo: 'Qwen/Qwen2.5-Coder-32B-Instruct-GGUF',
+    parametersB: 32.5,
+    parametersLabel: '32B',
+    quantizations: [
+      { label: 'Q4_K_M', sizeGb: 19.8, bitsPerWeight: 4.8 },
+      { label: 'Q6_K', sizeGb: 26.6, bitsPerWeight: 6.6 },
+    ],
+    defaultQuantization: 'Q4_K_M',
+    contextWindow: 32768,
+    license: 'Apache-2.0',
+    categories: ['agentic', 'repo-understanding', 'general-coding', 'chat'],
+    runtimeCompatibility: ['ollama', 'llama.cpp'],
+    description: 'Flagship open-weight coding model suited for workstation GPUs (24 GB+ VRAM) or 32–64 GB RAM machines.',
+    source: 'offline-index',
+  },
+  {
+    id: 'deepseek-coder-6.7b',
+    name: 'DeepSeek Coder 6.7B',
+    family: 'DeepSeek Coder',
+    provider: 'DeepSeek',
+    ollamaTag: 'deepseek-coder:6.7b',
+    hfRepo: 'deepseek-ai/deepseek-coder-6.7b-instruct',
+    parametersB: 6.7,
+    parametersLabel: '6.7B',
+    quantizations: [
+      { label: 'Q4_K_M', sizeGb: 3.8, bitsPerWeight: 4.8 },
+      { label: 'Q8_0', sizeGb: 7.2, bitsPerWeight: 8.5 },
+    ],
+    defaultQuantization: 'Q4_K_M',
+    contextWindow: 16384,
+    license: 'DeepSeek License',
+    categories: ['general-coding', 'completion', 'explanation'],
+    runtimeCompatibility: ['ollama', 'llama.cpp'],
+    description: 'Dedicated code generation and completion model balanced for mid-range laptops and 8–16 GB desktops.',
+    source: 'offline-index',
+  },
+  {
+    id: 'starcoder2-7b',
+    name: 'StarCoder2 7B',
+    family: 'StarCoder2',
+    provider: 'BigCode',
+    ollamaTag: 'starcoder2:7b',
+    hfRepo: 'bigcode/starcoder2-7b',
+    parametersB: 7.0,
+    parametersLabel: '7B',
+    quantizations: [
+      { label: 'Q4_K_M', sizeGb: 4.0, bitsPerWeight: 4.8 },
+      { label: 'Q8_0', sizeGb: 7.5, bitsPerWeight: 8.5 },
+    ],
+    defaultQuantization: 'Q4_K_M',
+    contextWindow: 16384,
+    license: 'BigCode OpenRAIL-M',
+    categories: ['completion', 'general-coding', 'repo-understanding'],
+    runtimeCompatibility: ['ollama', 'llama.cpp'],
+    description: 'Larger permissively trained fill-in-the-middle model covering 600+ programming languages.',
+    source: 'offline-index',
+  },
+  {
+    id: 'codegemma-2b',
+    name: 'CodeGemma 2B',
+    family: 'CodeGemma',
+    provider: 'Google',
+    ollamaTag: 'codegemma:2b',
+    hfRepo: 'google/codegemma-2b',
+    parametersB: 2.0,
+    parametersLabel: '2B',
+    quantizations: [
+      { label: 'Q4_K_M', sizeGb: 1.6, bitsPerWeight: 4.8 },
+      { label: 'Q8_0', sizeGb: 2.6, bitsPerWeight: 8.5 },
+    ],
+    defaultQuantization: 'Q4_K_M',
+    contextWindow: 8192,
+    license: 'Gemma Terms',
+    categories: ['completion', 'general-coding'],
+    runtimeCompatibility: ['ollama', 'llama.cpp'],
+    description: 'Compact code-infilling model built for low-latency inline ghost completions on local hardware.',
+    source: 'offline-index',
+  },
+  {
+    id: 'granite-code-3b',
+    name: 'IBM Granite Code 3B',
+    family: 'IBM Granite Code',
+    provider: 'IBM',
+    ollamaTag: 'granite-code:3b',
+    hfRepo: 'ibm-granite/granite-3b-code-instruct-2k',
+    parametersB: 3.0,
+    parametersLabel: '3B',
+    quantizations: [
+      { label: 'Q4_K_M', sizeGb: 2.0, bitsPerWeight: 4.8 },
+      { label: 'Q8_0', sizeGb: 3.5, bitsPerWeight: 8.5 },
+    ],
+    defaultQuantization: 'Q4_K_M',
+    contextWindow: 8192,
+    license: 'Apache-2.0',
+    categories: ['general-coding', 'completion', 'explanation'],
+    runtimeCompatibility: ['ollama', 'llama.cpp'],
+    description: 'Lightweight Apache-2.0 IBM model tuned for code completion, bug fixes, and concise explanations.',
+    source: 'offline-index',
+  },
+  {
+    id: 'llama-3.1-8b',
+    name: 'Llama 3.1 8B',
+    family: 'Llama',
+    provider: 'Meta',
+    ollamaTag: 'llama3.1:8b',
+    hfRepo: 'meta-llama/Llama-3.1-8B-Instruct',
+    parametersB: 8.0,
+    parametersLabel: '8B',
+    quantizations: [
+      { label: 'Q4_K_M', sizeGb: 4.9, bitsPerWeight: 4.8 },
+      { label: 'Q8_0', sizeGb: 8.5, bitsPerWeight: 8.5 },
+    ],
+    defaultQuantization: 'Q4_K_M',
+    contextWindow: 65536,
+    license: 'Llama 3.1 Community',
+    categories: ['chat', 'explanation', 'agentic'],
+    runtimeCompatibility: ['ollama', 'llama.cpp'],
+    description: 'Versatile open-weight instruction model with strong tool calling and documentation writing.',
+    source: 'offline-index',
+  },
+  {
+    id: 'codestral-22b',
+    name: 'Codestral 22B',
+    family: 'Codestral',
+    provider: 'Mistral AI',
+    ollamaTag: 'codestral:22b',
+    hfRepo: 'mistralai/Codestral-22B-v0.1',
+    parametersB: 22.0,
+    parametersLabel: '22B',
+    quantizations: [
+      { label: 'Q4_K_M', sizeGb: 13.0, bitsPerWeight: 4.8 },
+      { label: 'Q6_K', sizeGb: 18.0, bitsPerWeight: 6.6 },
+    ],
+    defaultQuantization: 'Q4_K_M',
+    contextWindow: 32768,
+    license: 'MNPL-0.1',
+    categories: ['general-coding', 'completion', 'repo-understanding'],
+    runtimeCompatibility: ['ollama', 'llama.cpp'],
+    description: 'Long-context Mistral coding specialist supporting 80+ languages and fill-in-the-middle.',
+    source: 'offline-index',
+  },
+  {
     id: 'nomic-embed-code',
     name: 'Nomic Embed Text',
     family: 'Embeddings',
@@ -296,22 +464,35 @@ function extractLicense(tags?: string[]): string {
   return lic ? lic.replace('license:', '') : 'Check model card';
 }
 
-export async function discoverModels(query: string): Promise<{
+export async function discoverModels(
+  query: string,
+  options?: { limit?: number; offset?: number }
+): Promise<{
   models: CatalogModel[];
   registryStatus: 'live' | 'offline-fallback';
   sourceNote: string;
+  hasMore: boolean;
+  nextOffset: number;
 }> {
-  const searchTerm = query.trim() || 'qwen coder gguf';
+  const limit = Math.min(48, Math.max(8, Math.floor(options?.limit ?? 24)));
+  const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+  const searchTerm = query.trim() || 'coder gguf';
+
   try {
     const url = new URL('https://huggingface.co/api/models');
     url.searchParams.set('search', searchTerm);
     url.searchParams.set('filter', 'gguf');
     url.searchParams.set('sort', 'downloads');
     url.searchParams.set('direction', '-1');
-    url.searchParams.set('limit', '12');
+    // Fetch a bit more than requested when filtering noisy forks
+    const fetchLimit = Math.min(60, limit + 12);
+    url.searchParams.set('limit', String(fetchLimit));
+    if (offset > 0) {
+      url.searchParams.set('skip', String(offset));
+    }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(url.toString(), {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
@@ -322,15 +503,28 @@ export async function discoverModels(query: string): Promise<{
       throw new Error(`Registry HTTP ${res.status}`);
     }
 
-    const rawList = ((await res.json()) as HfModelItem[]).filter((item) => {
-      const lower = item.id.toLowerCase();
-      return !lower.includes('abliterated') && !lower.includes('uncensored') && !lower.includes('heretic');
-    });
-    if (!Array.isArray(rawList) || rawList.length === 0) {
+    const fetched = (await res.json()) as HfModelItem[];
+    const rawList = (Array.isArray(fetched) ? fetched : [])
+      .filter((item) => {
+        const lower = item.id.toLowerCase();
+        return (
+          !lower.includes('abliterated') &&
+          !lower.includes('uncensored') &&
+          !lower.includes('heretic')
+        );
+      })
+      .slice(0, limit);
+
+    if (rawList.length === 0) {
       return {
-        models: OFFLINE_FAMILY_INDEX,
-        registryStatus: 'offline-fallback',
-        sourceNote: 'No live GGUF matches found; showing local family index.',
+        models: offset > 0 ? [] : OFFLINE_FAMILY_INDEX,
+        registryStatus: offset > 0 ? 'live' : 'offline-fallback',
+        sourceNote:
+          offset > 0
+            ? 'Reached the end of matching Hugging Face GGUF models.'
+            : 'No live GGUF matches found; showing local family index.',
+        hasMore: false,
+        nextOffset: offset,
       };
     }
 
@@ -364,21 +558,36 @@ export async function discoverModels(query: string): Promise<{
       };
     });
 
-    // Combine offline family index (deduplicated) with live results when browsing broadly
-    const merged = query.trim()
-      ? liveModels
-      : [...OFFLINE_FAMILY_INDEX, ...liveModels.filter((lm) => !OFFLINE_FAMILY_INDEX.some((om) => om.hfRepo === lm.hfRepo))];
+    const merged =
+      offset > 0 || query.trim()
+        ? liveModels
+        : [
+            ...OFFLINE_FAMILY_INDEX,
+            ...liveModels.filter(
+              (lm) => !OFFLINE_FAMILY_INDEX.some((om) => om.hfRepo === lm.hfRepo)
+            ),
+          ];
+
+    const hasMore = fetched.length >= fetchLimit;
 
     return {
       models: merged,
       registryStatus: 'live',
-      sourceNote: `Fetched ${liveModels.length} live GGUF models from Hugging Face Hub.`,
+      sourceNote:
+        offset > 0
+          ? `Loaded ${liveModels.length} more GGUF models from Hugging Face Hub.`
+          : `Showing ${merged.length} models (${liveModels.length} fetched live from Hugging Face Hub).`,
+      hasMore,
+      nextOffset: offset + fetched.length,
     };
   } catch {
     return {
-      models: OFFLINE_FAMILY_INDEX,
+      models: offset > 0 ? [] : OFFLINE_FAMILY_INDEX,
       registryStatus: 'offline-fallback',
-      sourceNote: 'Hugging Face Hub unreachable right now — displaying offline starter model family index.',
+      sourceNote:
+        'Hugging Face Hub unreachable right now — displaying offline starter model family index.',
+      hasMore: false,
+      nextOffset: offset,
     };
   }
 }

@@ -30,7 +30,7 @@ export function ApiClientView() {
   };
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden bg-[var(--color-canvas)] p-6">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--color-canvas)] p-6">
       <div className="mb-4 space-y-1">
         <h1 className="font-[var(--font-display)] text-lg font-semibold text-[var(--color-ink-primary)]">
           REST API Client

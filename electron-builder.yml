@@ -1,0 +1,71 @@
+appId: studio.opencode.ide
+productName: OpenCode Studio
+copyright: Free and open-source software (Apache-2.0)
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - "!node_modules/**/*"
+
+extraResources:
+  - from: server.ts
+    to: server.ts
+  - from: server
+    to: server
+  - from: package.json
+    to: package.json
+
+asar: true
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+        - arm64
+    - target: deb
+      arch:
+        - x64
+    - target: rpm
+      arch:
+        - x64
+  category: Development
+  maintainer: OpenCode Studio Contributors <noreply@opencode.local>
+  synopsis: Free, local-first AI IDE powered by Ollama and llama.cpp
+  description: |
+    OpenCode Studio is a free, local-first AI code editor combining Monaco Editor,
+    hardware-aware GGUF model discovery, Git source control, and local AI runtimes
+    with zero subscriptions and zero telemetry.
+  desktop:
+    entry:
+      Name: OpenCode Studio
+      Comment: Free, local-first AI IDE
+      StartupWMClass: opencode-studio
+      Categories: Development;IDE;TextEditor;
+      MimeType: text/plain;inode/directory;
+
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+
+win:
+  target:
+    - nsis
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg

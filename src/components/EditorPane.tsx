@@ -201,7 +201,7 @@ export function EditorPane() {
       : [activeWorkspace];
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-[var(--color-canvas)]">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--color-canvas)]">
       {/* Tabs bar */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--color-border-hairline)] bg-[var(--color-chrome)]">
         <div role="tablist" aria-label="Open editor tabs" className="flex h-full min-w-0 flex-1 items-center overflow-x-auto">

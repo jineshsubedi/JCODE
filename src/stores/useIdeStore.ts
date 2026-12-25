@@ -68,9 +68,13 @@ interface IdeState {
   runtimeStatus: RuntimeStatus | null;
   settings: IdeSettings;
   catalogModels: CatalogModel[];
+  catalogQuery: string;
   catalogSourceNote: string;
   catalogRegistryStatus: 'live' | 'offline-fallback';
   catalogLoading: boolean;
+  catalogLoadingMore: boolean;
+  catalogHasMore: boolean;
+  catalogNextOffset: number;
   downloadJobs: DownloadJob[];
   chatHistory: ChatMessage[];
   chatSending: boolean;
@@ -116,7 +120,8 @@ interface IdeState {
 
   refreshHardware: () => Promise<void>;
   refreshRuntime: () => Promise<void>;
-  discoverModels: (query: string) => Promise<void>;
+  discoverModels: (query: string, opts?: { append?: boolean }) => Promise<void>;
+  loadMoreModels: () => Promise<void>;
   updateSettings: (patch: Partial<IdeSettings>) => Promise<void>;
   requestDownloadModel: (model: CatalogModel | null) => void;
   confirmDownloadModel: (model: CatalogModel, quantization: string) => Promise<void>;
@@ -158,9 +163,13 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   runtimeStatus: null,
   settings: DEFAULT_SETTINGS,
   catalogModels: [],
+  catalogQuery: '',
   catalogSourceNote: '',
   catalogRegistryStatus: 'offline-fallback',
   catalogLoading: false,
+  catalogLoadingMore: false,
+  catalogHasMore: false,
+  catalogNextOffset: 0,
   downloadJobs: [],
   chatHistory: [],
   chatSending: false,
@@ -453,19 +462,50 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     );
   },
 
-  discoverModels: async (query) => {
-    set({ catalogLoading: true });
-    try {
-      const res = await api.discoverModels(query);
-      set({
-        catalogModels: res.models,
-        catalogSourceNote: res.sourceNote,
-        catalogRegistryStatus: res.registryStatus,
-        catalogLoading: false,
-      });
-    } catch {
-      set({ catalogLoading: false });
+  discoverModels: async (query, opts) => {
+    const append = Boolean(opts?.append);
+    if (append) {
+      set({ catalogLoadingMore: true });
+    } else {
+      set({ catalogLoading: true, catalogQuery: query });
     }
+    try {
+      const offset = append ? get().catalogNextOffset : 0;
+      const res = await api.discoverModels(query, { limit: 24, offset });
+      if (append) {
+        const existingKeys = new Set(get().catalogModels.map((m) => m.hfRepo || m.id));
+        const additions = res.models.filter((m) => !existingKeys.has(m.hfRepo || m.id));
+        const nextModels = [...get().catalogModels, ...additions];
+        set({
+          catalogModels: nextModels,
+          catalogSourceNote:
+            additions.length > 0
+              ? `Showing ${nextModels.length} models (${additions.length} newly loaded from Hugging Face Hub).`
+              : res.sourceNote,
+          catalogRegistryStatus: res.registryStatus,
+          catalogHasMore: Boolean(res.hasMore),
+          catalogNextOffset: res.nextOffset ?? offset,
+          catalogLoadingMore: false,
+        });
+      } else {
+        set({
+          catalogModels: res.models,
+          catalogSourceNote: res.sourceNote,
+          catalogRegistryStatus: res.registryStatus,
+          catalogHasMore: Boolean(res.hasMore),
+          catalogNextOffset: res.nextOffset ?? res.models.length,
+          catalogLoading: false,
+        });
+      }
+    } catch {
+      set(append ? { catalogLoadingMore: false } : { catalogLoading: false });
+    }
+  },
+
+  loadMoreModels: async () => {
+    const { catalogLoadingMore, catalogLoading, catalogHasMore, catalogQuery } = get();
+    if (catalogLoadingMore || catalogLoading || !catalogHasMore) return;
+    await get().discoverModels(catalogQuery, { append: true });
   },
 
   updateSettings: async (patch) => {

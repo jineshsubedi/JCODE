@@ -1,0 +1,6 @@
+{
+  "name": "OpenCode Studio",
+  "description": "Free, local-first AI IDE inspired by VS Code, Cursor, and Windsurf. Manage open-weight models locally with Ollama, llama.cpp, and Hugging Face.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,205 @@
+export type ActivityId =
+  | 'explorer'
+  | 'search'
+  | 'git'
+  | 'extensions'
+  | 'assistant'
+  | 'models'
+  | 'debugger'
+  | 'settings';
+
+export type BottomTabId =
+  | 'terminal'
+  | 'problems'
+  | 'output'
+  | 'debug-console'
+  | 'ai-activity'
+  | 'downloads';
+
+export interface FileNode {
+  name: string;
+  path: string;
+  type: 'file' | 'folder';
+  size?: number;
+  children?: FileNode[];
+}
+
+export interface EditorTab {
+  id: string;
+  kind: 'file' | 'marketplace' | 'runtime' | 'diff' | 'rest' | 'database';
+  title: string;
+  path?: string;
+  content?: string;
+  savedContent?: string;
+  language?: string;
+  dirty?: boolean;
+  diffOriginal?: string;
+  diffModified?: string;
+}
+
+export interface DiagnosticItem {
+  path: string;
+  line: number;
+  column: number;
+  severity: 'error' | 'warning';
+  message: string;
+  source: string;
+}
+
+export interface HardwareProfile {
+  os: string;
+  platform: string;
+  arch: string;
+  cpuModel: string;
+  cpuCores: number;
+  totalRamGb: number;
+  freeRamGb: number;
+  freeDiskGb: number | null;
+  gpuName: string | null;
+  vramGb: number | null;
+  accelerators: string[];
+  detectedBinaries: {
+    ollama: string | null;
+    llamaCpp: string | null;
+    git: string | null;
+    node: string;
+  };
+  detectedAt: string;
+}
+
+export type ModelCategory =
+  | 'general-coding'
+  | 'completion'
+  | 'explanation'
+  | 'chat'
+  | 'agentic'
+  | 'repo-understanding'
+  | 'embeddings';
+
+export interface CatalogModel {
+  id: string;
+  name: string;
+  family: string;
+  provider: string;
+  ollamaTag: string | null;
+  hfRepo: string;
+  parametersB: number;
+  parametersLabel: string;
+  quantizations: Array<{
+    label: string;
+    sizeGb: number;
+    bitsPerWeight: number;
+  }>;
+  defaultQuantization: string;
+  contextWindow: number;
+  license: string;
+  categories: ModelCategory[];
+  runtimeCompatibility: Array<'ollama' | 'llama.cpp'>;
+  description: string;
+  downloads?: number;
+  likes?: number;
+  source: 'huggingface-live' | 'offline-index';
+  benchmarkNote?: string;
+}
+
+export interface RuntimeStatus {
+  online: boolean;
+  provider: 'ollama' | 'llamacpp' | 'openai-compatible';
+  endpoint: string;
+  version: string | null;
+  models: Array<{
+    name: string;
+    sizeGb: number;
+    modifiedAt?: string;
+    family?: string;
+  }>;
+  error: string | null;
+  checkedAt: string;
+}
+
+export interface IdeSettings {
+  theme: 'dark' | 'light';
+  fontSize: number;
+  tabSize: number;
+  minimap: boolean;
+  wordWrap: boolean;
+  autocompleteEnabled: boolean;
+  autocompleteDebounceMs: number;
+  autocompleteModel: string;
+  defaultChatModel: string;
+  runtimeProvider: 'ollama' | 'llamacpp' | 'openai-compatible';
+  runtimeEndpoint: string;
+  contextWindow: number;
+  gpuLayers: number;
+  temperature: number;
+  telemetryEnabled: boolean;
+  localOnlyMode: boolean;
+  requireCommandApproval: boolean;
+  onboardingCompleted: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  model?: string;
+  mode: 'chat' | 'agent';
+  timestamp: string;
+  contextFiles?: string[];
+}
+
+export interface AgentLogEntry {
+  id: string;
+  tool: string;
+  summary: string;
+  status: 'approved' | 'rejected' | 'executed' | 'failed';
+  timestamp: string;
+  output?: string;
+}
+
+export interface DownloadJob {
+  id: string;
+  modelName: string;
+  tag: string;
+  totalGb: number;
+  downloadedGb: number;
+  speedMbPs: number;
+  status: 'queued' | 'downloading' | 'paused' | 'completed' | 'cancelled' | 'error';
+  error?: string;
+  startedAt: string;
+}
+
+export interface GitStatusResult {
+  isRepo: boolean;
+  branch: string;
+  changes: Array<{
+    path: string;
+    status: string;
+    staged: boolean;
+  }>;
+}
+
+export interface TerminalEntry {
+  id: string;
+  command: string;
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  durationMs: number;
+  timestamp: string;
+}
+
+export interface PendingDiffApproval {
+  path: string;
+  title: string;
+  original: string;
+  modified: string;
+  source: 'assistant' | 'agent';
+}
+
+export interface PendingCommandApproval {
+  id: string;
+  command: string;
+  reason: string;
+  source: 'terminal' | 'agent';
+}

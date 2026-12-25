@@ -1,0 +1,25 @@
+{
+  "settings": {
+    "theme": "dark",
+    "fontSize": 13,
+    "tabSize": 2,
+    "minimap": true,
+    "wordWrap": false,
+    "autocompleteEnabled": true,
+    "autocompleteDebounceMs": 320,
+    "autocompleteModel": "qwen2.5-coder:1.5b",
+    "defaultChatModel": "qwen2.5-coder:7b",
+    "runtimeProvider": "ollama",
+    "runtimeEndpoint": "http://127.0.0.1:11434",
+    "contextWindow": 8192,
+    "gpuLayers": 35,
+    "temperature": 0.2,
+    "telemetryEnabled": false,
+    "localOnlyMode": true,
+    "requireCommandApproval": true,
+    "onboardingCompleted": false
+  },
+  "chatHistory": [],
+  "agentHistory": [],
+  "downloadedModels": []
+}

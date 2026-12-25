@@ -1,0 +1,87 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-chrome: #0d0f12;
+  --color-canvas: #111318;
+  --color-surface: #151820;
+  --color-elevated: #1c2029;
+  --color-hover: #222733;
+  --color-border-hairline: #232833;
+  --color-border-strong: #303746;
+
+  --color-ink-primary: #e6e9ef;
+  --color-ink-secondary: #98a2b3;
+  --color-ink-muted: #667085;
+
+  --color-accent: #5b8def;
+  --color-accent-hover: #4a7de0;
+  --color-nominal: #3fb984;
+  --color-caution: #e0a44a;
+  --color-danger: #e06c75;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    background-color: #0d0f12;
+    color: #e6e9ef;
+  }
+
+  /* Subtle dark scrollbars inspired by Zed / Linear */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #282e3b;
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3a4254;
+  }
+
+  /* Accessible focus ring */
+  :focus-visible {
+    outline: 1.5px solid #5b8def;
+    outline-offset: -1px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Light theme override when user switches theme in Settings */
+html.light-theme {
+  --color-chrome: #f0f2f5;
+  --color-canvas: #ffffff;
+  --color-surface: #f7f8fa;
+  --color-elevated: #eceff4;
+  --color-hover: #e2e6ee;
+  --color-border-hairline: #d8dee9;
+  --color-border-strong: #c2cad8;
+  --color-ink-primary: #1a202c;
+  --color-ink-secondary: #4a5568;
+  --color-ink-muted: #718096;
+}
+
+html.light-theme body,
+html.light-theme #root {
+  background-color: #f0f2f5;
+  color: #1a202c;
+}

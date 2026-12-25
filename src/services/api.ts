@@ -1,0 +1,186 @@
+import type {
+  AgentLogEntry,
+  CatalogModel,
+  ChatMessage,
+  FileNode,
+  GitStatusResult,
+  HardwareProfile,
+  IdeSettings,
+  RuntimeStatus,
+  TerminalEntry,
+} from '../types/ide';
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error ?? `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  listWorkspaces: () =>
+    requestJson<{ defaultWorkspace: string; workspaces: Array<{ id: string; fileCount: number }> }>('/api/workspaces'),
+
+  createWorkspace: (name: string, template: 'typescript' | 'python' | 'empty') =>
+    requestJson<{ id: string; workspaces: Array<{ id: string; fileCount: number }> }>('/api/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ name, template }),
+    }),
+
+  getFileTree: (workspace: string) =>
+    requestJson<{ workspace: string; tree: FileNode[] }>(`/api/fs/tree?workspace=${encodeURIComponent(workspace)}`),
+
+  readFile: (workspace: string, filePath: string) =>
+    requestJson<{ path: string; content: string; size: number; updatedAt: string }>(
+      `/api/fs/read?workspace=${encodeURIComponent(workspace)}&path=${encodeURIComponent(filePath)}`
+    ),
+
+  writeFile: (workspace: string, filePath: string, content: string) =>
+    requestJson<{ ok: boolean; path: string; size: number }>('/api/fs/write', {
+      method: 'POST',
+      body: JSON.stringify({ workspace, path: filePath, content }),
+    }),
+
+  createEntry: (workspace: string, filePath: string, type: 'file' | 'folder', content?: string) =>
+    requestJson<{ ok: boolean; path: string }>('/api/fs/create', {
+      method: 'POST',
+      body: JSON.stringify({ workspace, path: filePath, type, content }),
+    }),
+
+  renameEntry: (workspace: string, oldPath: string, newPath: string) =>
+    requestJson<{ ok: boolean }>('/api/fs/rename', {
+      method: 'POST',
+      body: JSON.stringify({ workspace, oldPath, newPath }),
+    }),
+
+  deleteEntry: (workspace: string, filePath: string) =>
+    requestJson<{ ok: boolean }>('/api/fs/delete', {
+      method: 'POST',
+      body: JSON.stringify({ workspace, path: filePath }),
+    }),
+
+  searchFiles: (workspace: string, query: string, regex: boolean, caseSensitive: boolean) =>
+    requestJson<{ results: Array<{ path: string; line: number; text: string }> }>(
+      `/api/fs/search?workspace=${encodeURIComponent(workspace)}&q=${encodeURIComponent(query)}&regex=${regex}&case=${caseSensitive}`
+    ),
+
+  getHardware: () => requestJson<HardwareProfile>('/api/system/hardware'),
+
+  getStore: () =>
+    requestJson<{
+      settings: IdeSettings;
+      chatHistory: ChatMessage[];
+      agentHistory: AgentLogEntry[];
+      downloadedModels: Array<{ id: string; name: string; provider: string; quantization: string; sizeGb: number; source: string; installedAt: string }>;
+    }>('/api/store'),
+
+  updateSettings: (patch: Partial<IdeSettings>) =>
+    requestJson<{ settings: IdeSettings }>('/api/store/settings', {
+      method: 'POST',
+      body: JSON.stringify(patch),
+    }),
+
+  saveChatMessage: (msg: ChatMessage) =>
+    requestJson<{ ok: boolean }>('/api/store/chat', {
+      method: 'POST',
+      body: JSON.stringify(msg),
+    }),
+
+  clearChat: () => requestJson<{ ok: boolean }>('/api/store/chat', { method: 'DELETE' }),
+
+  saveAgentLog: (entry: AgentLogEntry) =>
+    requestJson<{ ok: boolean }>('/api/store/agent-history', {
+      method: 'POST',
+      body: JSON.stringify(entry),
+    }),
+
+  discoverModels: (query: string) =>
+    requestJson<{ models: CatalogModel[]; registryStatus: 'live' | 'offline-fallback'; sourceNote: string }>(
+      `/api/models/discover?q=${encodeURIComponent(query)}`
+    ),
+
+  checkRuntime: (provider: IdeSettings['runtimeProvider'], endpoint: string) =>
+    requestJson<RuntimeStatus>(
+      `/api/runtime/status?provider=${encodeURIComponent(provider)}&endpoint=${encodeURIComponent(endpoint)}`
+    ),
+
+  pullOllamaModel: (model: string, endpoint: string, confirmed: true) =>
+    requestJson<{ ok: boolean }>('/api/runtime/pull', {
+      method: 'POST',
+      body: JSON.stringify({ model, endpoint, confirmed }),
+    }),
+
+  chatWithLocalModel: (params: {
+    model: string;
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+    temperature?: number;
+    contextWindow?: number;
+  }) =>
+    requestJson<{ content: string; model: string; evalMs?: number }>('/api/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  getGitStatus: (workspace: string) =>
+    requestJson<GitStatusResult>(`/api/git/status?workspace=${encodeURIComponent(workspace)}`),
+
+  getGitDiff: (workspace: string, filePath?: string) =>
+    requestJson<{ diff: string }>(
+      `/api/git/diff?workspace=${encodeURIComponent(workspace)}${filePath ? `&path=${encodeURIComponent(filePath)}` : ''}`
+    ),
+
+  stageFile: (workspace: string, filePath: string) =>
+    requestJson<{ ok: boolean }>('/api/git/stage', {
+      method: 'POST',
+      body: JSON.stringify({ workspace, path: filePath }),
+    }),
+
+  unstageFile: (workspace: string, filePath: string) =>
+    requestJson<{ ok: boolean }>('/api/git/unstage', {
+      method: 'POST',
+      body: JSON.stringify({ workspace, path: filePath }),
+    }),
+
+  commitGit: (workspace: string, message: string) =>
+    requestJson<{ ok: boolean; output: string }>('/api/git/commit', {
+      method: 'POST',
+      body: JSON.stringify({ workspace, message, confirmed: true }),
+    }),
+
+  initGit: (workspace: string) =>
+    requestJson<{ ok: boolean }>('/api/git/init', {
+      method: 'POST',
+      body: JSON.stringify({ workspace }),
+    }),
+
+  runTerminal: (workspace: string, command: string) =>
+    requestJson<Omit<TerminalEntry, 'id' | 'command' | 'timestamp'>>('/api/terminal/exec', {
+      method: 'POST',
+      body: JSON.stringify({ workspace, command, confirmed: true }),
+    }),
+
+  sendRestRequest: (payload: {
+    url: string;
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    headers?: Record<string, string>;
+    body?: string;
+  }) =>
+    requestJson<{
+      status: number;
+      statusText: string;
+      durationMs: number;
+      headers: Record<string, string>;
+      body: string;
+    }>('/api/rest/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};

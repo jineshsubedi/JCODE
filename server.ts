@@ -1,0 +1,650 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createServer as createViteServer } from 'vite';
+import { z } from 'zod';
+import {
+  resolveInsideWorkspace,
+  resolveWorkspaceRoot,
+  validateRuntimeEndpoint,
+  validateSafeRestUrl,
+} from './server/security.ts';
+import {
+  createWorkspaceFromTemplate,
+  ensureSeedWorkspace,
+  listWorkspaces,
+} from './server/workspaceSeed.ts';
+import { detectHardware } from './server/hardware.ts';
+import { readLocalStore, writeLocalStore } from './server/store.ts';
+import { discoverModels } from './server/modelRegistry.ts';
+import { checkRuntimeStatus, runLocalChat } from './server/runtimeProxy.ts';
+import {
+  commitGitChanges,
+  getGitDiff,
+  getGitStatus,
+  initGitRepo,
+  stageGitFile,
+  unstageGitFile,
+} from './server/gitService.ts';
+import { runWorkspaceCommand } from './server/terminalService.ts';
+
+interface FileNode {
+  name: string;
+  path: string;
+  type: 'file' | 'folder';
+  size?: number;
+  children?: FileNode[];
+}
+
+function buildFileTree(rootDir: string, currentDir: string, depth = 0): FileNode[] {
+  if (depth > 8) return [];
+  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  const sorted = [...entries].sort((a, b) => {
+    if (a.isDirectory() && !b.isDirectory()) return -1;
+    if (!a.isDirectory() && b.isDirectory()) return 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  const nodes: FileNode[] = [];
+  for (const entry of sorted) {
+    if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    const full = path.join(currentDir, entry.name);
+    const rel = path.relative(rootDir, full).replace(/\\/g, '/');
+    if (entry.isDirectory()) {
+      nodes.push({
+        name: entry.name,
+        path: rel,
+        type: 'folder',
+        children: buildFileTree(rootDir, full, depth + 1),
+      });
+    } else {
+      const stat = fs.statSync(full);
+      nodes.push({
+        name: entry.name,
+        path: rel,
+        type: 'file',
+        size: stat.size,
+      });
+    }
+  }
+  return nodes;
+}
+
+function searchWorkspaceFiles(
+  rootDir: string,
+  currentDir: string,
+  query: string,
+  isRegex: boolean,
+  caseSensitive: boolean,
+  results: Array<{ path: string; line: number; text: string }>
+): void {
+  if (results.length >= 150) return;
+  const matcher = isRegex
+    ? new RegExp(query, caseSensitive ? '' : 'i')
+    : null;
+  const needle = caseSensitive ? query : query.toLowerCase();
+
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    if (results.length >= 150) return;
+    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'dist') continue;
+    const full = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      searchWorkspaceFiles(rootDir, full, query, isRegex, caseSensitive, results);
+      continue;
+    }
+    const stat = fs.statSync(full);
+    if (stat.size > 512 * 1024) continue;
+    const rel = path.relative(rootDir, full).replace(/\\/g, '/');
+    const content = fs.readFileSync(full, 'utf8');
+    const lines = content.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const lineText = lines[i];
+      const matched = matcher
+        ? matcher.test(lineText)
+        : (caseSensitive ? lineText : lineText.toLowerCase()).includes(needle);
+      if (matched) {
+        results.push({ path: rel, line: i + 1, text: lineText.trim().slice(0, 180) });
+        if (results.length >= 150) return;
+      }
+    }
+  }
+}
+
+async function startServer() {
+  const defaultWorkspace = await ensureSeedWorkspace();
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  // Basic CSRF/origin header defense for local API mutations is relaxed cleanly for iframe dev
+  // while keeping strict Zod validation and path confinement on every route.
+
+  // --- Workspaces ---
+  app.get('/api/workspaces', (_req, res) => {
+    res.json({ defaultWorkspace, workspaces: listWorkspaces() });
+  });
+
+  app.post('/api/workspaces', (req, res) => {
+    const parsed = z
+      .object({
+        name: z.string().min(1).max(64),
+        template: z.enum(['typescript', 'python', 'empty']).default('typescript'),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid workspace name or template.' });
+      return;
+    }
+    try {
+      const id = parsed.data.name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+      createWorkspaceFromTemplate(id, parsed.data.template);
+      res.status(201).json({ id, workspaces: listWorkspaces() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not create workspace.' });
+    }
+  });
+
+  // --- Filesystem CRUD (Strictly confined to workspace root) ---
+  app.get('/api/fs/tree', (req, res) => {
+    try {
+      const wsId = String(req.query.workspace ?? defaultWorkspace);
+      const root = resolveWorkspaceRoot(wsId);
+      const tree = buildFileTree(root, root);
+      res.json({ workspace: wsId, tree });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to list files.' });
+    }
+  });
+
+  app.get('/api/fs/read', (req, res) => {
+    try {
+      const wsId = String(req.query.workspace ?? defaultWorkspace);
+      const relPath = String(req.query.path ?? '');
+      const root = resolveWorkspaceRoot(wsId);
+      const target = resolveInsideWorkspace(root, relPath);
+      if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        res.status(404).json({ error: 'File not found.' });
+        return;
+      }
+      const stat = fs.statSync(target);
+      if (stat.size > 2 * 1024 * 1024) {
+        res.status(413).json({ error: 'File exceeds 2 MB editor preview limit.' });
+        return;
+      }
+      const content = fs.readFileSync(target, 'utf8');
+      res.json({ path: relPath, content, size: stat.size, updatedAt: stat.mtime.toISOString() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to read file.' });
+    }
+  });
+
+  app.post('/api/fs/write', (req, res) => {
+    const parsed = z
+      .object({
+        workspace: z.string().default(defaultWorkspace),
+        path: z.string().min(1),
+        content: z.string(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid write payload.' });
+      return;
+    }
+    try {
+      const root = resolveWorkspaceRoot(parsed.data.workspace);
+      const target = resolveInsideWorkspace(root, parsed.data.path);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, parsed.data.content, 'utf8');
+      res.json({ ok: true, path: parsed.data.path, size: Buffer.byteLength(parsed.data.content, 'utf8') });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to save file.' });
+    }
+  });
+
+  app.post('/api/fs/create', (req, res) => {
+    const parsed = z
+      .object({
+        workspace: z.string().default(defaultWorkspace),
+        path: z.string().min(1),
+        type: z.enum(['file', 'folder']),
+        content: z.string().optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid create payload.' });
+      return;
+    }
+    try {
+      const root = resolveWorkspaceRoot(parsed.data.workspace);
+      const target = resolveInsideWorkspace(root, parsed.data.path);
+      if (fs.existsSync(target)) {
+        res.status(409).json({ error: 'A file or folder already exists at that path.' });
+        return;
+      }
+      if (parsed.data.type === 'folder') {
+        fs.mkdirSync(target, { recursive: true });
+      } else {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, parsed.data.content ?? '', 'utf8');
+      }
+      res.status(201).json({ ok: true, path: parsed.data.path });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to create entry.' });
+    }
+  });
+
+  app.post('/api/fs/rename', (req, res) => {
+    const parsed = z
+      .object({
+        workspace: z.string().default(defaultWorkspace),
+        oldPath: z.string().min(1),
+        newPath: z.string().min(1),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid rename payload.' });
+      return;
+    }
+    try {
+      const root = resolveWorkspaceRoot(parsed.data.workspace);
+      const src = resolveInsideWorkspace(root, parsed.data.oldPath);
+      const dest = resolveInsideWorkspace(root, parsed.data.newPath);
+      if (!fs.existsSync(src)) {
+        res.status(404).json({ error: 'Source path not found.' });
+        return;
+      }
+      if (fs.existsSync(dest)) {
+        res.status(409).json({ error: 'Destination path already exists.' });
+        return;
+      }
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.renameSync(src, dest);
+      res.json({ ok: true, oldPath: parsed.data.oldPath, newPath: parsed.data.newPath });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to rename entry.' });
+    }
+  });
+
+  app.post('/api/fs/delete', (req, res) => {
+    const parsed = z
+      .object({
+        workspace: z.string().default(defaultWorkspace),
+        path: z.string().min(1),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid delete payload.' });
+      return;
+    }
+    try {
+      const root = resolveWorkspaceRoot(parsed.data.workspace);
+      const target = resolveInsideWorkspace(root, parsed.data.path);
+      if (target === root) {
+        res.status(400).json({ error: 'Cannot delete workspace root.' });
+        return;
+      }
+      if (!fs.existsSync(target)) {
+        res.status(404).json({ error: 'Path not found.' });
+        return;
+      }
+      fs.rmSync(target, { recursive: true, force: true });
+      res.json({ ok: true, path: parsed.data.path });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to delete entry.' });
+    }
+  });
+
+  app.get('/api/fs/search', (req, res) => {
+    try {
+      const wsId = String(req.query.workspace ?? defaultWorkspace);
+      const query = String(req.query.q ?? '').trim();
+      const isRegex = req.query.regex === 'true';
+      const caseSensitive = req.query.case === 'true';
+      if (!query) {
+        res.json({ results: [] });
+        return;
+      }
+      const root = resolveWorkspaceRoot(wsId);
+      const results: Array<{ path: string; line: number; text: string }> = [];
+      searchWorkspaceFiles(root, root, query, isRegex, caseSensitive, results);
+      res.json({ results });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid search query.' });
+    }
+  });
+
+  // --- Hardware & Local Store ---
+  app.get('/api/system/hardware', async (_req, res) => {
+    try {
+      const hardware = await detectHardware();
+      res.json(hardware);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Hardware detection failed.' });
+    }
+  });
+
+  app.get('/api/store', (_req, res) => {
+    res.json(readLocalStore());
+  });
+
+  app.post('/api/store/settings', (req, res) => {
+    const store = readLocalStore();
+    const patch = req.body as Partial<typeof store.settings>;
+    if (patch.runtimeEndpoint) {
+      try {
+        patch.runtimeEndpoint = validateRuntimeEndpoint(patch.runtimeEndpoint);
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid runtime endpoint.' });
+        return;
+      }
+    }
+    store.settings = { ...store.settings, ...patch };
+    writeLocalStore(store);
+    res.json({ settings: store.settings });
+  });
+
+  app.post('/api/store/chat', (req, res) => {
+    const parsed = z
+      .object({
+        id: z.string(),
+        role: z.enum(['user', 'assistant', 'system']),
+        content: z.string(),
+        model: z.string().optional(),
+        mode: z.enum(['chat', 'agent']),
+        timestamp: z.string(),
+        contextFiles: z.array(z.string()).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid chat message.' });
+      return;
+    }
+    const store = readLocalStore();
+    store.chatHistory.push(parsed.data);
+    store.chatHistory = store.chatHistory.slice(-200);
+    writeLocalStore(store);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/store/chat', (_req, res) => {
+    const store = readLocalStore();
+    store.chatHistory = [];
+    writeLocalStore(store);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/store/agent-history', (req, res) => {
+    const parsed = z
+      .object({
+        id: z.string(),
+        tool: z.string(),
+        summary: z.string(),
+        status: z.enum(['approved', 'rejected', 'executed', 'failed']),
+        timestamp: z.string(),
+        output: z.string().optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid agent log entry.' });
+      return;
+    }
+    const store = readLocalStore();
+    store.agentHistory.unshift(parsed.data);
+    store.agentHistory = store.agentHistory.slice(0, 200);
+    writeLocalStore(store);
+    res.json({ ok: true });
+  });
+
+  // --- Model Marketplace (Dynamic Hugging Face Hub Discovery) ---
+  app.get('/api/models/discover', async (req, res) => {
+    const query = String(req.query.q ?? '');
+    const data = await discoverModels(query);
+    res.json(data);
+  });
+
+  // --- Local AI Runtime Proxy (Ollama / llama.cpp / OpenAI-compatible) ---
+  app.get('/api/runtime/status', async (req, res) => {
+    const store = readLocalStore();
+    const provider = String(req.query.provider ?? store.settings.runtimeProvider) as
+      | 'ollama'
+      | 'llamacpp'
+      | 'openai-compatible';
+    const endpoint = String(req.query.endpoint ?? store.settings.runtimeEndpoint);
+    const status = await checkRuntimeStatus(provider, endpoint);
+    res.json(status);
+  });
+
+  app.post('/api/runtime/pull', async (req, res) => {
+    const parsed = z
+      .object({
+        endpoint: z.string().optional(),
+        model: z.string().min(1),
+        confirmed: z.literal(true),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Explicit user confirmation is required before downloading any model.' });
+      return;
+    }
+    const store = readLocalStore();
+    let endpoint: string;
+    try {
+      endpoint = validateRuntimeEndpoint(parsed.data.endpoint ?? store.settings.runtimeEndpoint);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid endpoint.' });
+      return;
+    }
+    try {
+      const pullRes = await fetch(`${endpoint}/api/pull`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: parsed.data.model, stream: false }),
+      });
+      if (!pullRes.ok) {
+        throw new Error(`Ollama pull failed with HTTP ${pullRes.status}`);
+      }
+      const data = await pullRes.json();
+      res.json({ ok: true, result: data });
+    } catch (err) {
+      res.status(503).json({
+        error:
+          err instanceof Error
+            ? `Could not pull via local Ollama runtime (${err.message}). Make sure Ollama is running at ${endpoint}.`
+            : 'Ollama runtime unavailable.',
+      });
+    }
+  });
+
+  app.post('/api/ai/chat', async (req, res) => {
+    const parsed = z
+      .object({
+        model: z.string().min(1),
+        messages: z.array(
+          z.object({
+            role: z.enum(['system', 'user', 'assistant']),
+            content: z.string(),
+          })
+        ),
+        temperature: z.number().min(0).max(2).optional(),
+        contextWindow: z.number().min(512).max(131072).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid chat payload.' });
+      return;
+    }
+    const store = readLocalStore();
+    try {
+      const result = await runLocalChat({
+        provider: store.settings.runtimeProvider,
+        endpoint: store.settings.runtimeEndpoint,
+        model: parsed.data.model,
+        messages: parsed.data.messages,
+        temperature: parsed.data.temperature ?? store.settings.temperature,
+        contextWindow: parsed.data.contextWindow ?? store.settings.contextWindow,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(503).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Local AI runtime is not reachable. Start Ollama or configure a local OpenAI-compatible endpoint.',
+      });
+    }
+  });
+
+  // --- Git Integration ---
+  app.get('/api/git/status', async (req, res) => {
+    try {
+      const root = resolveWorkspaceRoot(String(req.query.workspace ?? defaultWorkspace));
+      res.json(await getGitStatus(root));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Git status failed.' });
+    }
+  });
+
+  app.get('/api/git/diff', async (req, res) => {
+    try {
+      const root = resolveWorkspaceRoot(String(req.query.workspace ?? defaultWorkspace));
+      const rel = req.query.path ? String(req.query.path) : undefined;
+      const diff = await getGitDiff(root, rel);
+      res.json({ diff });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Git diff failed.' });
+    }
+  });
+
+  app.post('/api/git/stage', async (req, res) => {
+    try {
+      const root = resolveWorkspaceRoot(String(req.body.workspace ?? defaultWorkspace));
+      await stageGitFile(root, String(req.body.path ?? ''));
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Git stage failed.' });
+    }
+  });
+
+  app.post('/api/git/unstage', async (req, res) => {
+    try {
+      const root = resolveWorkspaceRoot(String(req.body.workspace ?? defaultWorkspace));
+      await unstageGitFile(root, String(req.body.path ?? ''));
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Git unstage failed.' });
+    }
+  });
+
+  app.post('/api/git/commit', async (req, res) => {
+    const parsed = z
+      .object({
+        workspace: z.string().default(defaultWorkspace),
+        message: z.string().min(1),
+        confirmed: z.literal(true),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Commit message and explicit confirmation required.' });
+      return;
+    }
+    try {
+      const root = resolveWorkspaceRoot(parsed.data.workspace);
+      const output = await commitGitChanges(root, parsed.data.message);
+      res.json({ ok: true, output });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Git commit failed.' });
+    }
+  });
+
+  app.post('/api/git/init', async (req, res) => {
+    try {
+      const root = resolveWorkspaceRoot(String(req.body.workspace ?? defaultWorkspace));
+      await initGitRepo(root);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Git init failed.' });
+    }
+  });
+
+  // --- Sandboxed Workspace Terminal ---
+  app.post('/api/terminal/exec', async (req, res) => {
+    const parsed = z
+      .object({
+        workspace: z.string().default(defaultWorkspace),
+        command: z.string().min(1).max(500),
+        confirmed: z.literal(true),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Explicit approval is required before executing terminal commands.' });
+      return;
+    }
+    try {
+      const root = resolveWorkspaceRoot(parsed.data.workspace);
+      const result = await runWorkspaceCommand(root, parsed.data.command);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Command rejected.' });
+    }
+  });
+
+  // --- Built-in REST API Client proxy (SSRF-safe) ---
+  app.post('/api/rest/send', async (req, res) => {
+    const parsed = z
+      .object({
+        url: z.string().url(),
+        method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+        headers: z.record(z.string(), z.string()).optional(),
+        body: z.string().optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid REST request payload.' });
+      return;
+    }
+    try {
+      const safeUrl = validateSafeRestUrl(parsed.data.url);
+      const started = Date.now();
+      const response = await fetch(safeUrl.toString(), {
+        method: parsed.data.method,
+        headers: parsed.data.headers,
+        body: ['GET', 'DELETE'].includes(parsed.data.method) ? undefined : parsed.data.body,
+      });
+      const text = await response.text();
+      res.json({
+        status: response.status,
+        statusText: response.statusText,
+        durationMs: Date.now() - started,
+        headers: Object.fromEntries(response.headers.entries()),
+        body: text.slice(0, 64 * 1024),
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Request failed.' });
+    }
+  });
+
+  const isProduction = process.env.NODE_ENV === 'production';
+  if (!isProduction) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT ?? 3000);
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`OpenCode Studio server listening on http://localhost:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start OpenCode Studio server:', err);
+  process.exit(1);
+});

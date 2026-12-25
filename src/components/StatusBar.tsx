@@ -25,7 +25,7 @@ export function StatusBar() {
           className="flex shrink-0 items-center gap-1 whitespace-nowrap hover:text-[var(--color-ink-primary)]"
         >
           <GitBranch className="h-3 w-3" />
-          <span className="font-mono">{gitStatus?.branch ?? 'main'}</span>
+          <span className="font-mono">{gitStatus?.isRepo ? gitStatus.branch : 'no repo'}</span>
         </button>
 
         <button
@@ -64,9 +64,11 @@ export function StatusBar() {
           onClick={() => openSpecialTab('marketplace', 'Model Marketplace')}
           className="hidden max-w-[180px] truncate font-mono hover:text-[var(--color-ink-primary)] sm:inline"
         >
-          {runtimeStatus?.online && runtimeStatus.models[0]
-            ? runtimeStatus.models[0].name
-            : defaultChatModel}
+          {runtimeStatus?.online && runtimeStatus.models.some((m) => m.name === defaultChatModel)
+            ? defaultChatModel
+            : runtimeStatus?.online && runtimeStatus.models[0]
+              ? runtimeStatus.models[0].name
+              : defaultChatModel}
         </button>
         {activeTab?.kind === 'file' && (
           <>

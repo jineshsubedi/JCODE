@@ -2,6 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_ROOT } from './security.ts';
 
+export interface RegisteredWorkspace {
+  id: string;
+  name: string;
+  path: string;
+  addedAt: string;
+}
+
 export interface LocalStoreData {
   settings: {
     theme: 'dark' | 'light';
@@ -23,6 +30,8 @@ export interface LocalStoreData {
     requireCommandApproval: boolean;
     onboardingCompleted: boolean;
   };
+  registeredWorkspaces: RegisteredWorkspace[];
+  lastWorkspaceId: string | null;
   chatHistory: Array<{
     id: string;
     role: 'user' | 'assistant' | 'system';
@@ -74,6 +83,8 @@ export const DEFAULT_STORE: LocalStoreData = {
     requireCommandApproval: true,
     onboardingCompleted: false,
   },
+  registeredWorkspaces: [],
+  lastWorkspaceId: null,
   chatHistory: [],
   agentHistory: [],
   downloadedModels: [],
@@ -90,6 +101,10 @@ export function readLocalStore(): LocalStoreData {
     const parsed = JSON.parse(raw) as Partial<LocalStoreData>;
     return {
       settings: { ...DEFAULT_STORE.settings, ...(parsed.settings ?? {}) },
+      registeredWorkspaces: Array.isArray(parsed.registeredWorkspaces)
+        ? parsed.registeredWorkspaces
+        : [],
+      lastWorkspaceId: typeof parsed.lastWorkspaceId === 'string' ? parsed.lastWorkspaceId : null,
       chatHistory: Array.isArray(parsed.chatHistory) ? parsed.chatHistory.slice(-200) : [],
       agentHistory: Array.isArray(parsed.agentHistory) ? parsed.agentHistory.slice(-200) : [],
       downloadedModels: Array.isArray(parsed.downloadedModels) ? parsed.downloadedModels : [],

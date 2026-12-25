@@ -18,6 +18,7 @@ import type {
   PendingDiffApproval,
   RuntimeStatus,
   TerminalEntry,
+  WorkspaceEntry,
 } from '../types/ide';
 
 const DEFAULT_SETTINGS: IdeSettings = {
@@ -43,8 +44,10 @@ const DEFAULT_SETTINGS: IdeSettings = {
 
 interface IdeState {
   ready: boolean;
-  workspaces: Array<{ id: string; fileCount: number }>;
+  workspaces: WorkspaceEntry[];
+  workspacesRoot: string;
   activeWorkspace: string;
+  activeWorkspacePath: string;
   fileTree: FileNode[];
   expandedFolders: Record<string, boolean>;
   activity: ActivityId;
@@ -55,12 +58,17 @@ interface IdeState {
   splitEditorOpen: boolean;
   markdownPreviewOpen: boolean;
   commandPaletteOpen: boolean;
+  quickOpenOpen: boolean;
+  openFolderModalOpen: boolean;
   onboardingOpen: boolean;
   tabs: EditorTab[];
   activeTabId: string | null;
   secondaryTabId: string | null;
+  recentFiles: string[];
   cursorPosition: { line: number; column: number };
   selectedCode: string;
+  goToLineTarget: { tabId: string; line: number; ts: number } | null;
+  editorActionRequest: { action: 'find' | 'format'; ts: number } | null;
   diagnostics: DiagnosticItem[];
   outputLogs: string[];
   aiActivityLogs: string[];
@@ -95,22 +103,33 @@ interface IdeState {
   toggleSplitEditor: () => void;
   toggleMarkdownPreview: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setQuickOpenOpen: (open: boolean) => void;
+  setOpenFolderModalOpen: (open: boolean) => void;
   setOnboardingOpen: (open: boolean) => void;
   setAssistantMode: (mode: 'chat' | 'agent') => void;
   setCursorPosition: (pos: { line: number; column: number }) => void;
   setSelectedCode: (code: string) => void;
+  goToLine: (line: number, filePath?: string) => Promise<void>;
+  requestEditorAction: (action: 'find' | 'format') => void;
   toggleFolder: (path: string) => void;
+  collapseAllFolders: () => void;
   notify: (message: string, tone?: 'info' | 'error' | 'success') => void;
   logOutput: (line: string) => void;
   logAiActivity: (line: string) => void;
 
   refreshTree: () => Promise<void>;
   switchWorkspace: (id: string) => Promise<void>;
+  openLocalFolder: (folderPath: string) => Promise<void>;
+  pickAndOpenLocalFolder: () => Promise<void>;
+  removeWorkspace: (id: string) => Promise<void>;
+  createSampleProject: () => Promise<void>;
   createWorkspace: (name: string, template: 'typescript' | 'python' | 'empty') => Promise<void>;
   openFile: (filePath: string) => Promise<void>;
   openSpecialTab: (kind: 'marketplace' | 'runtime' | 'rest' | 'database', title: string) => void;
   openDiffTab: (title: string, original: string, modified: string, filePath?: string) => void;
   closeTab: (id: string) => void;
+  closeOtherTabs: (id: string) => void;
+  closeAllTabs: () => void;
   setActiveTab: (id: string) => void;
   updateTabContent: (id: string, content: string) => void;
   saveActiveFile: () => Promise<void>;
@@ -129,6 +148,7 @@ interface IdeState {
 
   refreshGit: () => Promise<void>;
   runTerminalCommand: (command: string) => Promise<void>;
+  clearTerminal: () => void;
   sendChatMessage: (prompt: string, contextFiles: string[], contextSnippet: string) => Promise<void>;
   clearChatHistory: () => Promise<void>;
   recordAgentAction: (entry: Omit<AgentLogEntry, 'id' | 'timestamp'>) => Promise<void>;
@@ -139,9 +159,11 @@ interface IdeState {
 export const useIdeStore = create<IdeState>((set, get) => ({
   ready: false,
   workspaces: [],
-  activeWorkspace: 'acme-auth-service',
+  workspacesRoot: '',
+  activeWorkspace: '',
+  activeWorkspacePath: '',
   fileTree: [],
-  expandedFolders: { src: true, 'src/auth': true, tests: true, docs: true },
+  expandedFolders: {},
   activity: 'explorer',
   sidebarOpen: true,
   assistantOpen: true,
@@ -150,12 +172,17 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   splitEditorOpen: false,
   markdownPreviewOpen: false,
   commandPaletteOpen: false,
+  quickOpenOpen: false,
+  openFolderModalOpen: false,
   onboardingOpen: false,
   tabs: [],
   activeTabId: null,
   secondaryTabId: null,
+  recentFiles: [],
   cursorPosition: { line: 1, column: 1 },
   selectedCode: '',
+  goToLineTarget: null,
+  editorActionRequest: null,
   diagnostics: [],
   outputLogs: ['OpenCode Studio initialized (local-first mode, telemetry disabled).'],
   aiActivityLogs: ['Ready. Waiting for local AI runtime connection.'],
@@ -193,19 +220,41 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         api.getHardware(),
       ]);
 
-      const activeWs = wsRes.defaultWorkspace;
-      const treeRes = await api.getFileTree(activeWs);
-
       if (storeRes.settings.theme === 'light') {
         document.documentElement.classList.add('light-theme');
         document.documentElement.classList.remove('dark');
       }
 
+      const activeWs = wsRes.defaultWorkspace ?? '';
+      let tree: FileNode[] = [];
+      let workspacePath = '';
+
+      if (activeWs) {
+        try {
+          const treeRes = await api.getFileTree(activeWs);
+          tree = treeRes.tree;
+          workspacePath = treeRes.workspacePath;
+        } catch {
+          tree = [];
+        }
+      }
+
+      // Auto-expand top-level src folder if present for nicer UX
+      const initialExpanded: Record<string, boolean> = {};
+      for (const node of tree) {
+        if (node.type === 'folder' && (node.name === 'src' || node.name === 'app' || node.name === 'lib')) {
+          initialExpanded[node.path] = true;
+        }
+      }
+
       set({
         ready: true,
         workspaces: wsRes.workspaces,
+        workspacesRoot: wsRes.workspacesRoot,
         activeWorkspace: activeWs,
-        fileTree: treeRes.tree,
+        activeWorkspacePath: workspacePath,
+        fileTree: tree,
+        expandedFolders: initialExpanded,
         settings: storeRes.settings,
         chatHistory: storeRes.chatHistory,
         agentHistory: storeRes.agentHistory,
@@ -213,16 +262,27 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         onboardingOpen: autostart ? false : !storeRes.settings.onboardingCompleted,
       });
 
-      // Open starter file right away so editor is immediately rich and interactive
-      await get().openFile('src/index.ts');
-      await get().openFile('README.md');
-      // Make src/index.ts the focused tab on first paint
-      const idxTab = get().tabs.find((t) => t.path === 'src/index.ts');
-      if (idxTab) set({ activeTabId: idxTab.id, secondaryTabId: get().tabs.find((t) => t.path === 'README.md')?.id ?? null });
+      // Open README or first code file automatically only if a workspace is already open
+      if (activeWs && tree.length > 0) {
+        const flatFiles: string[] = [];
+        const walk = (nodes: FileNode[]) => {
+          for (const n of nodes) {
+            if (n.type === 'file') flatFiles.push(n.path);
+            else if (n.children) walk(n.children);
+          }
+        };
+        walk(tree);
+        const preferred =
+          flatFiles.find((p) => p === 'README.md') ??
+          flatFiles.find((p) => /\.(ts|tsx|js|jsx|py|go|rs)$/.test(p)) ??
+          flatFiles[0];
+        if (preferred) {
+          await get().openFile(preferred);
+        }
+      }
 
-      // Check runtime, git, and discover models in background
       void get().refreshRuntime();
-      void get().refreshGit();
+      if (activeWs) void get().refreshGit();
       void get().discoverModels('');
     } catch (err) {
       set({ ready: true });
@@ -253,14 +313,33 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   toggleSplitEditor: () => set((s) => ({ splitEditorOpen: !s.splitEditorOpen })),
   toggleMarkdownPreview: () => set((s) => ({ markdownPreviewOpen: !s.markdownPreviewOpen })),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  setQuickOpenOpen: (open) => set({ quickOpenOpen: open }),
+  setOpenFolderModalOpen: (open) => set({ openFolderModalOpen: open }),
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
   setAssistantMode: (mode) => set({ assistantMode: mode }),
   setCursorPosition: (pos) => set({ cursorPosition: pos }),
   setSelectedCode: (code) => set({ selectedCode: code }),
+
+  goToLine: async (line, filePath) => {
+    const safeLine = Math.max(1, Math.floor(line));
+    if (filePath) {
+      await get().openFile(filePath);
+    }
+    const tabId = filePath ? `file:${filePath}` : get().activeTabId;
+    if (!tabId) return;
+    set({ goToLineTarget: { tabId, line: safeLine, ts: Date.now() } });
+  },
+
+  requestEditorAction: (action) => {
+    set({ editorActionRequest: { action, ts: Date.now() } });
+  },
+
   toggleFolder: (folderPath) =>
     set((s) => ({
       expandedFolders: { ...s.expandedFolders, [folderPath]: !s.expandedFolders[folderPath] },
     })),
+
+  collapseAllFolders: () => set({ expandedFolders: {} }),
 
   notify: (message, tone = 'info') => {
     set({ toast: { message, tone } });
@@ -277,15 +356,84 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
   refreshTree: async () => {
     const ws = get().activeWorkspace;
+    if (!ws) return;
     const res = await api.getFileTree(ws);
-    set({ fileTree: res.tree });
+    set({ fileTree: res.tree, activeWorkspacePath: res.workspacePath });
   },
 
   switchWorkspace: async (id) => {
+    if (!id) {
+      set({
+        activeWorkspace: '',
+        activeWorkspacePath: '',
+        fileTree: [],
+        tabs: [],
+        activeTabId: null,
+        secondaryTabId: null,
+        gitStatus: null,
+      });
+      void api.selectWorkspace(null);
+      return;
+    }
     const treeRes = await api.getFileTree(id);
-    set({ activeWorkspace: id, fileTree: treeRes.tree, tabs: [], activeTabId: null, secondaryTabId: null });
-    get().logOutput(`Switched workspace to ${id}`);
+    const expanded: Record<string, boolean> = {};
+    for (const node of treeRes.tree) {
+      if (node.type === 'folder' && (node.name === 'src' || node.name === 'app' || node.name === 'lib')) {
+        expanded[node.path] = true;
+      }
+    }
+    set({
+      activeWorkspace: id,
+      activeWorkspacePath: treeRes.workspacePath,
+      fileTree: treeRes.tree,
+      expandedFolders: expanded,
+      tabs: [],
+      activeTabId: null,
+      secondaryTabId: null,
+      recentFiles: [],
+      diagnostics: [],
+    });
+    void api.selectWorkspace(id);
+    get().logOutput(`Opened workspace: ${treeRes.workspacePath}`);
     void get().refreshGit();
+  },
+
+  openLocalFolder: async (folderPath) => {
+    const res = await api.openLocalWorkspace(folderPath);
+    set({ workspaces: res.workspaces, openFolderModalOpen: false });
+    await get().switchWorkspace(res.workspace.id);
+    get().notify(`Opened folder "${res.workspace.name}".`, 'success');
+  },
+
+  pickAndOpenLocalFolder: async () => {
+    if (typeof window !== 'undefined' && window.opencodeDesktop?.openWorkspaceDialog) {
+      const picked = await window.opencodeDesktop.openWorkspaceDialog();
+      if (picked) {
+        try {
+          await get().openLocalFolder(picked);
+        } catch (err) {
+          get().notify(err instanceof Error ? err.message : 'Could not open folder.', 'error');
+        }
+      }
+      return;
+    }
+    set({ openFolderModalOpen: true });
+  },
+
+  removeWorkspace: async (id) => {
+    const res = await api.removeWorkspace(id);
+    set({ workspaces: res.workspaces });
+    if (get().activeWorkspace === id) {
+      await get().switchWorkspace(res.defaultWorkspace ?? '');
+    }
+    get().notify('Removed folder from workspace list (files on disk were not deleted).', 'info');
+  },
+
+  createSampleProject: async () => {
+    const res = await api.createSampleWorkspace();
+    set({ workspaces: res.workspaces });
+    await get().switchWorkspace(res.id);
+    get().notify(`Created sample project "${res.id}".`, 'success');
   },
 
   createWorkspace: async (name, template) => {
@@ -298,11 +446,15 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   openFile: async (filePath) => {
     const existing = get().tabs.find((t) => t.kind === 'file' && t.path === filePath);
     if (existing) {
-      set({ activeTabId: existing.id });
+      set((s) => ({
+        activeTabId: existing.id,
+        recentFiles: [filePath, ...s.recentFiles.filter((p) => p !== filePath)].slice(0, 20),
+      }));
       return;
     }
     try {
       const ws = get().activeWorkspace;
+      if (!ws) return;
       const res = await api.readFile(ws, filePath);
       const id = `file:${filePath}`;
       const language = getLanguageFromPath(filePath);
@@ -321,6 +473,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       set((s) => ({
         tabs: [...s.tabs, tab],
         activeTabId: id,
+        recentFiles: [filePath, ...s.recentFiles.filter((p) => p !== filePath)].slice(0, 20),
         diagnostics: [...s.diagnostics.filter((d) => d.path !== filePath), ...fileDiagnostics],
       }));
     } catch (err) {
@@ -376,6 +529,16 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     });
   },
 
+  closeOtherTabs: (id) => {
+    set((s) => ({
+      tabs: s.tabs.filter((t) => t.id === id),
+      activeTabId: id,
+      secondaryTabId: null,
+    }));
+  },
+
+  closeAllTabs: () => set({ tabs: [], activeTabId: null, secondaryTabId: null }),
+
   setActiveTab: (id) => set({ activeTabId: id }),
 
   updateTabContent: (id, content) => {
@@ -428,7 +591,13 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     set((s) => ({
       tabs: s.tabs.map((t) =>
         t.path === oldPath
-          ? { ...t, id: `file:${newPath}`, path: newPath, title: newPath.split('/').pop() ?? newPath, language: getLanguageFromPath(newPath) }
+          ? {
+              ...t,
+              id: `file:${newPath}`,
+              path: newPath,
+              title: newPath.split('/').pop() ?? newPath,
+              language: getLanguageFromPath(newPath),
+            }
           : t
       ),
       activeTabId: s.activeTabId === `file:${oldPath}` ? `file:${newPath}` : s.activeTabId,
@@ -452,14 +621,25 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   refreshRuntime: async () => {
-    const { runtimeProvider, runtimeEndpoint } = get().settings;
+    const { runtimeProvider, runtimeEndpoint, defaultChatModel } = get().settings;
     const status = await api.checkRuntime(runtimeProvider, runtimeEndpoint);
     set({ runtimeStatus: status });
-    get().logAiActivity(
-      status.online
-        ? `Connected to ${status.provider} (${status.version ?? 'ready'}) with ${status.models.length} local model(s).`
-        : `${status.provider} offline at ${status.endpoint}.`
-    );
+    // If the user's configured default isn't installed locally but another model IS installed, suggest cleanly
+    if (
+      status.online &&
+      status.models.length > 0 &&
+      !status.models.some((m) => m.name === defaultChatModel)
+    ) {
+      get().logAiActivity(
+        `Connected to ${status.provider} (${status.models.length} local model(s)). Pick an installed model in the Chat selector.`
+      );
+    } else {
+      get().logAiActivity(
+        status.online
+          ? `Connected to ${status.provider} (${status.version ?? 'ready'}) with ${status.models.length} local model(s).`
+          : `${status.provider} offline at ${status.endpoint}.`
+      );
+    }
   },
 
   discoverModels: async (query, opts) => {
@@ -595,8 +775,13 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   refreshGit: async () => {
+    const ws = get().activeWorkspace;
+    if (!ws) {
+      set({ gitStatus: null });
+      return;
+    }
     try {
-      const status = await api.getGitStatus(get().activeWorkspace);
+      const status = await api.getGitStatus(ws);
       set({ gitStatus: status });
     } catch {
       set({ gitStatus: null });
@@ -604,15 +789,24 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   runTerminalCommand: async (command) => {
+    const ws = get().activeWorkspace;
+    if (!ws) {
+      get().notify('Open a local folder first before running terminal commands.', 'error');
+      return;
+    }
     try {
-      const result = await api.runTerminal(get().activeWorkspace, command);
+      const result = await api.runTerminal(ws, command);
       const entry: TerminalEntry = {
         id: `cmd-${Date.now()}`,
         command,
         ...result,
         timestamp: new Date().toLocaleTimeString(),
       };
-      set((s) => ({ terminalHistory: [...s.terminalHistory.slice(-40), entry], bottomTab: 'terminal', bottomPanelOpen: true }));
+      set((s) => ({
+        terminalHistory: [...s.terminalHistory.slice(-40), entry],
+        bottomTab: 'terminal',
+        bottomPanelOpen: true,
+      }));
       if (command.startsWith('git ') || command.startsWith('touch ') || command.startsWith('mkdir ')) {
         void get().refreshTree();
         void get().refreshGit();
@@ -630,6 +824,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       set((s) => ({ terminalHistory: [...s.terminalHistory.slice(-40), entry] }));
     }
   },
+
+  clearTerminal: () => set({ terminalHistory: [] }),
 
   sendChatMessage: async (prompt, contextFiles, contextSnippet) => {
     const mode = get().assistantMode;
@@ -660,7 +856,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           `To run real local inference for free with zero subscriptions:`,
           `1. Install Ollama from https://ollama.com`,
           `2. Pull a coding model suited to your hardware: \`ollama pull ${defaultChatModel}\``,
-          `3. Start the server: \`ollama serve\` and click **Check Runtime** in Model Manager.`,
+          `3. Start the server: \`ollama serve\` and click Refresh next to the model selector.`,
           '',
           `Context prepared (${contextFiles.length} file${contextFiles.length === 1 ? '' : 's'}): ${contextFiles.join(', ') || 'none'}.`,
         ].join('\n'),
@@ -671,13 +867,17 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       return;
     }
 
+    // Honor the user's explicitly selected local model; fall back only if not installed
+    const installedMatch = runtime.models.find((m) => m.name === defaultChatModel);
+    const activeModel = installedMatch?.name ?? runtime.models[0]?.name ?? defaultChatModel;
+
     try {
       const systemPrompt =
         mode === 'agent'
           ? 'You are OpenCode Studio Agent running locally. Produce a clear step-by-step plan, list files to change, propose exact code edits, and specify any terminal commands for explicit user approval.'
           : 'You are OpenCode Studio coding assistant running locally. Give concise, accurate engineering answers grounded in the supplied workspace context.';
       const res = await api.chatWithLocalModel({
-        model: runtime.models[0]?.name ?? defaultChatModel,
+        model: activeModel,
         temperature,
         contextWindow,
         messages: [
@@ -692,19 +892,20 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         id: `msg-a-${Date.now()}`,
         role: 'assistant',
         content: res.content,
-        model: res.model,
+        model: res.model || activeModel,
         mode,
         timestamp: new Date().toISOString(),
       };
       set((s) => ({ chatHistory: [...s.chatHistory, reply], chatSending: false }));
       void api.saveChatMessage(reply);
-      get().logAiActivity(`Completed ${mode} response via ${res.model} in ${res.evalMs ?? 0}ms.`);
+      get().logAiActivity(`Completed ${mode} response via ${reply.model} in ${res.evalMs ?? 0}ms.`);
     } catch (err) {
       const errMsg: ChatMessage = {
         id: `msg-a-${Date.now()}`,
         role: 'assistant',
         content: err instanceof Error ? err.message : 'Local inference failed.',
         mode,
+        model: activeModel,
         timestamp: new Date().toISOString(),
       };
       set((s) => ({ chatHistory: [...s.chatHistory, errMsg], chatSending: false }));

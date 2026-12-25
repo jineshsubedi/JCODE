@@ -5,6 +5,11 @@ import { useIdeStore } from '../stores/useIdeStore';
 export function CommandPalette() {
   const open = useIdeStore((s) => s.commandPaletteOpen);
   const setOpen = useIdeStore((s) => s.setCommandPaletteOpen);
+  const setQuickOpenOpen = useIdeStore((s) => s.setQuickOpenOpen);
+  const pickAndOpenLocalFolder = useIdeStore((s) => s.pickAndOpenLocalFolder);
+  const createSampleProject = useIdeStore((s) => s.createSampleProject);
+  const requestEditorAction = useIdeStore((s) => s.requestEditorAction);
+  const closeAllTabs = useIdeStore((s) => s.closeAllTabs);
   const openSpecialTab = useIdeStore((s) => s.openSpecialTab);
   const setActivity = useIdeStore((s) => s.setActivity);
   const toggleBottomPanel = useIdeStore((s) => s.toggleBottomPanel);
@@ -20,9 +25,14 @@ export function CommandPalette() {
   if (!open) return null;
 
   const commands = [
+    { label: 'File: Open Local Folder...', run: () => void pickAndOpenLocalFolder() },
+    { label: 'File: Quick Open File (Ctrl+P)', run: () => setQuickOpenOpen(true) },
+    { label: 'File: Save Active File (Ctrl+S)', run: () => void saveActiveFile() },
+    { label: 'File: Close All Tabs', run: closeAllTabs },
+    { label: 'Editor: Find in File (Ctrl+F)', run: () => requestEditorAction('find') },
+    { label: 'Editor: Format Document (Shift+Alt+F)', run: () => requestEditorAction('format') },
     { label: 'Model Marketplace: Browse Open-Weight Models', run: () => openSpecialTab('marketplace', 'Model Marketplace') },
     { label: 'Local AI: Open Runtime Manager', run: () => openSpecialTab('runtime', 'Runtime Manager') },
-    { label: 'File: Save Active File', run: () => void saveActiveFile() },
     { label: 'View: Toggle Split Editor', run: toggleSplitEditor },
     { label: 'View: Toggle Bottom Panel', run: toggleBottomPanel },
     { label: 'View: Toggle AI Assistant Panel', run: toggleAssistant },
@@ -30,6 +40,7 @@ export function CommandPalette() {
     { label: 'Tools: Open REST API Client', run: () => openSpecialTab('rest', 'REST Client') },
     { label: 'Tools: Open Database Explorer', run: () => openSpecialTab('database', 'Database Explorer') },
     { label: 'Source Control: Open Git Panel', run: () => setActivity('git') },
+    { label: 'Workspace: Load Optional Sample Project (acme-auth-service)', run: () => void createSampleProject() },
     { label: 'Help: Relaunch Onboarding Wizard', run: () => setOnboardingOpen(true) },
   ].filter((c) => c.label.toLowerCase().includes(query.toLowerCase()));
 

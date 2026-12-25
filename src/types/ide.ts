@@ -24,6 +24,14 @@ export interface FileNode {
   children?: FileNode[];
 }
 
+export interface WorkspaceEntry {
+  id: string;
+  name: string;
+  path: string;
+  kind: 'local' | 'managed';
+  fileCount: number;
+}
+
 export interface EditorTab {
   id: string;
   kind: 'file' | 'marketplace' | 'runtime' | 'diff' | 'rest' | 'database';
@@ -202,4 +210,15 @@ export interface PendingCommandApproval {
   command: string;
   reason: string;
   source: 'terminal' | 'agent';
+}
+
+declare global {
+  interface Window {
+    opencodeDesktop?: {
+      isDesktop: boolean;
+      platform: string;
+      openWorkspaceDialog: () => Promise<string | null>;
+      openExternal?: (url: string) => Promise<boolean>;
+    };
+  }
 }

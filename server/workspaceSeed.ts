@@ -1,12 +1,27 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { WORKSPACES_ROOT, resolveWorkspaceRoot } from './security.ts';
+import {
+  WORKSPACES_ROOT,
+  expandUserPath,
+  resolveWorkspaceRoot,
+  validateExternalFolderPath,
+} from './security.ts';
+import { readLocalStore, writeLocalStore } from './store.ts';
 
 const execFileAsync = promisify(execFile);
 
-const SEED_FILES: Record<string, string> = {
+export interface WorkspaceEntry {
+  id: string;
+  name: string;
+  path: string;
+  kind: 'local' | 'managed';
+  fileCount: number;
+}
+
+const SAMPLE_FILES: Record<string, string> = {
   'package.json': JSON.stringify(
     {
       name: 'acme-auth-service',
@@ -39,229 +54,68 @@ const SEED_FILES: Record<string, string> = {
     null,
     2
   ),
-  'README.md': `# Acme Auth Service
+  'README.md': `# Acme Auth Service (Optional Sample)
 
-A local-first TypeScript starter workspace inside **OpenCode Studio**.
-
-## Project structure
-
-- \`src/index.ts\` — Entry point and HTTP handler registry
-- \`src/auth/password.ts\` — Scrypt password hashing and verification
-- \`src/auth/session.ts\` — Signed session token creation and expiry checks
-- \`src/config.ts\` — Environment configuration reader
-- \`tests/auth.test.ts\` — Unit tests runnable via \`node --test\`
-
-## Next steps
-
-1. Open \`src/auth/session.ts\` and try inline autocomplete or select code to ask AI.
-2. Open **Model Manager** to check your local hardware and pick a free coding model.
-3. Try **Agent Mode** to draft a plan for adding password reset tokens.
+A starter TypeScript workspace inside **OpenCode Studio**. You can open any local folder on your machine instead via **Open Local Folder** in the Explorer.
 `,
-  'src/config.ts': `export interface AppConfig {
-  port: number;
-  sessionTtlSeconds: number;
-  issuer: string;
-}
-
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const port = Number(env.PORT ?? 4000);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(\`Invalid PORT value: \${env.PORT}\`);
-  }
-
-  return {
-    port,
-    sessionTtlSeconds: Number(env.SESSION_TTL_SECONDS ?? 60 * 60 * 24),
-    issuer: env.APP_ISSUER ?? 'acme-auth-service',
-  };
-}
-`,
-  'src/auth/password.ts': `import crypto from 'node:crypto';
-
-const KEY_LENGTH = 64;
-const SCRYPT_COST = 16384;
-
-export function hashPassword(password: string): string {
-  if (password.length < 8) {
-    throw new Error('Password must be at least 8 characters long.');
-  }
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, KEY_LENGTH, { N: SCRYPT_COST });
-  return \`\${salt}:\${derived.toString('hex')}\`;
-}
-
-export function verifyPassword(password: string, storedHash: string): boolean {
-  const [salt, keyHex] = storedHash.split(':');
-  if (!salt || !keyHex) {
-    return false;
-  }
-  const expected = Buffer.from(keyHex, 'hex');
-  const derived = crypto.scryptSync(password, salt, expected.length, { N: SCRYPT_COST });
-  return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
-}
-`,
-  'src/auth/session.ts': `import crypto from 'node:crypto';
-
-export interface SessionPayload {
+  'src/index.ts': `export interface SessionPayload {
   userId: string;
   role: 'member' | 'admin';
   issuedAt: number;
   expiresAt: number;
 }
 
-export function createSessionToken(
-  userId: string,
-  role: SessionPayload['role'],
-  ttlSeconds: number,
-  secret: string
-): string {
-  const now = Math.floor(Date.now() / 1000);
-  const payload: SessionPayload = {
-    userId,
-    role,
-    issuedAt: now,
-    expiresAt: now + ttlSeconds,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const signature = crypto
-    .createHmac('sha256', secret)
-    .update(encoded)
-    .digest('base64url');
-  return \`\${encoded}.\${signature}\`;
-}
-
-export function verifySessionToken(token: string, secret: string): SessionPayload | null {
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [encoded, signature] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', secret)
-    .update(encoded)
-    .digest('base64url');
-
-  const sigBuf = Buffer.from(signature);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-
-  try {
-    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
-    const now = Math.floor(Date.now() / 1000);
-    if (payload.expiresAt <= now) {
-      return null;
-    }
-    return payload;
-  } catch {
-    return null;
-  }
-}
-`,
-  'src/index.ts': `import { loadConfig } from './config.ts';
-import { hashPassword, verifyPassword } from './auth/password.ts';
-import { createSessionToken, verifySessionToken } from './auth/session.ts';
-
-export interface RouteResult {
-  status: number;
-  body: Record<string, unknown>;
-}
-
-const users = new Map<string, { id: string; email: string; hash: string; role: 'member' | 'admin' }>();
-
-export function registerUser(email: string, password: string): RouteResult {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized.includes('@')) {
-    return { status: 400, body: { error: 'Valid email is required.' } };
-  }
-  if (users.has(normalized)) {
-    return { status: 409, body: { error: 'Account already exists.' } };
-  }
-  const id = \`usr_\${users.size + 1}\`;
-  users.set(normalized, { id, email: normalized, hash: hashPassword(password), role: 'member' });
-  return { status: 201, body: { id, email: normalized } };
-}
-
-export function loginUser(email: string, password: string, secret: string): RouteResult {
-  const config = loadConfig();
-  const user = users.get(email.trim().toLowerCase());
-  if (!user || !verifyPassword(password, user.hash)) {
-    return { status: 401, body: { error: 'Invalid credentials.' } };
-  }
-  const token = createSessionToken(user.id, user.role, config.sessionTtlSeconds, secret);
-  return { status: 200, body: { token, user: { id: user.id, email: user.email, role: user.role } } };
-}
-
-export function inspectToken(token: string, secret: string): RouteResult {
-  const payload = verifySessionToken(token, secret);
-  if (!payload) {
-    return { status: 401, body: { error: 'Session expired or invalid.' } };
-  }
-  return { status: 200, body: { session: payload } };
+export function isExpired(session: SessionPayload, now = Math.floor(Date.now() / 1000)): boolean {
+  return session.expiresAt <= now;
 }
 `,
   'tests/auth.test.ts': `import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hashPassword, verifyPassword } from '../src/auth/password.ts';
-import { createSessionToken, verifySessionToken } from '../src/auth/session.ts';
+import { isExpired } from '../src/index.ts';
 
-test('password hashing verifies matching secret and rejects mismatch', () => {
-  const hash = hashPassword('correct-horse-battery');
-  assert.equal(verifyPassword('correct-horse-battery', hash), true);
-  assert.equal(verifyPassword('wrong-password', hash), false);
+test('detects expired sessions', () => {
+  assert.equal(isExpired({ userId: 'u1', role: 'member', issuedAt: 1, expiresAt: 10 }, 20), true);
+  assert.equal(isExpired({ userId: 'u1', role: 'member', issuedAt: 1, expiresAt: 100 }, 20), false);
 });
-
-test('session tokens round-trip and reject tampering', () => {
-  const secret = 'local-test-secret-value';
-  const token = createSessionToken('usr_1', 'member', 300, secret);
-  const payload = verifySessionToken(token, secret);
-  assert.equal(payload?.userId, 'usr_1');
-  assert.equal(verifySessionToken(token + 'x', secret), null);
-});
-`,
-  'docs/architecture.sql': `-- Local schema blueprint for future PostgreSQL integration
-CREATE TABLE IF NOT EXISTS users (
-  id UUID PRIMARY KEY,
-  email TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'member',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-  id UUID PRIMARY KEY,
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at TIMESTAMPTZ NOT NULL,
-  revoked_at TIMESTAMPTZ
-);
 `,
   '.gitignore': `node_modules\ndist\n.env\n*.log\n`,
 };
 
-export async function ensureSeedWorkspace(): Promise<string> {
+/**
+ * Only creates the optional sample project when explicitly requested by the user.
+ */
+export async function createSampleWorkspace(): Promise<string> {
   fs.mkdirSync(WORKSPACES_ROOT, { recursive: true });
-  const defaultRoot = resolveWorkspaceRoot('acme-auth-service');
-  if (!fs.existsSync(defaultRoot)) {
-    fs.mkdirSync(defaultRoot, { recursive: true });
-    for (const [relPath, content] of Object.entries(SEED_FILES)) {
-      const fullPath = path.join(defaultRoot, relPath);
+  const id = 'acme-auth-service';
+  const root = resolveWorkspaceRoot(id);
+  if (!fs.existsSync(root)) {
+    fs.mkdirSync(root, { recursive: true });
+    for (const [relPath, content] of Object.entries(SAMPLE_FILES)) {
+      const fullPath = path.join(root, relPath);
       fs.mkdirSync(path.dirname(fullPath), { recursive: true });
       fs.writeFileSync(fullPath, content, 'utf8');
     }
-    // Initialize a real git repository in the seed workspace so Git integration works live
     try {
-      await execFileAsync('git', ['init', '-b', 'main'], { cwd: defaultRoot });
-      await execFileAsync('git', ['config', 'user.name', 'OpenCode Developer'], { cwd: defaultRoot });
-      await execFileAsync('git', ['config', 'user.email', 'dev@local.invalid'], { cwd: defaultRoot });
-      await execFileAsync('git', ['add', '.'], { cwd: defaultRoot });
-      await execFileAsync('git', ['commit', '-m', 'Initial workspace commit'], { cwd: defaultRoot });
+      await execFileAsync('git', ['init', '-b', 'main'], { cwd: root });
+      await execFileAsync('git', ['config', 'user.name', 'OpenCode Developer'], { cwd: root });
+      await execFileAsync('git', ['config', 'user.email', 'dev@local.invalid'], { cwd: root });
+      await execFileAsync('git', ['add', '.'], { cwd: root });
+      await execFileAsync('git', ['commit', '-m', 'Initial sample commit'], { cwd: root });
     } catch {
-      // Git binary optional in minimal containers
+      // Git binary optional
     }
   }
-  return 'acme-auth-service';
+  const store = readLocalStore();
+  store.lastWorkspaceId = id;
+  writeLocalStore(store);
+  return id;
 }
 
-export function createWorkspaceFromTemplate(workspaceId: string, template: 'typescript' | 'python' | 'empty'): string {
+export function createWorkspaceFromTemplate(
+  workspaceId: string,
+  template: 'typescript' | 'python' | 'empty'
+): string {
+  fs.mkdirSync(WORKSPACES_ROOT, { recursive: true });
   const root = resolveWorkspaceRoot(workspaceId);
   if (fs.existsSync(root)) {
     throw new Error(`Workspace "${workspaceId}" already exists.`);
@@ -285,27 +139,188 @@ export function createWorkspaceFromTemplate(workspaceId: string, template: 'type
   } else {
     fs.writeFileSync(path.join(root, 'README.md'), `# ${workspaceId}\n`);
   }
+  const store = readLocalStore();
+  store.lastWorkspaceId = workspaceId;
+  writeLocalStore(store);
   return root;
 }
 
-export function listWorkspaces(): Array<{ id: string; fileCount: number }> {
+function makeWorkspaceIdFromPath(folderPath: string, existingIds: Set<string>): string {
+  const baseName = path.basename(folderPath) || 'project';
+  const slug = baseName
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'local-folder';
+  if (!existingIds.has(slug)) return slug;
+  let counter = 2;
+  while (existingIds.has(`${slug}-${counter}`)) {
+    counter += 1;
+  }
+  return `${slug}-${counter}`;
+}
+
+export function registerLocalWorkspace(rawFolderPath: string): WorkspaceEntry {
+  const validPath = validateExternalFolderPath(rawFolderPath);
+  const store = readLocalStore();
+
+  const existingByPath = store.registeredWorkspaces.find((w) => w.path === validPath);
+  if (existingByPath) {
+    store.lastWorkspaceId = existingByPath.id;
+    writeLocalStore(store);
+    return {
+      id: existingByPath.id,
+      name: existingByPath.name,
+      path: existingByPath.path,
+      kind: 'local',
+      fileCount: countFiles(existingByPath.path, 0),
+    };
+  }
+
+  const existingIds = new Set<string>([
+    ...store.registeredWorkspaces.map((w) => w.id),
+    ...listManagedWorkspaceIds(),
+  ]);
+  const id = makeWorkspaceIdFromPath(validPath, existingIds);
+  const name = path.basename(validPath) || id;
+
+  store.registeredWorkspaces.push({
+    id,
+    name,
+    path: validPath,
+    addedAt: new Date().toISOString(),
+  });
+  store.lastWorkspaceId = id;
+  writeLocalStore(store);
+
+  return {
+    id,
+    name,
+    path: validPath,
+    kind: 'local',
+    fileCount: countFiles(validPath, 0),
+  };
+}
+
+export function unregisterLocalWorkspace(workspaceId: string): void {
+  const store = readLocalStore();
+  store.registeredWorkspaces = store.registeredWorkspaces.filter((w) => w.id !== workspaceId);
+  if (store.lastWorkspaceId === workspaceId) {
+    store.lastWorkspaceId = null;
+  }
+  writeLocalStore(store);
+}
+
+export function setLastWorkspace(workspaceId: string | null): void {
+  const store = readLocalStore();
+  store.lastWorkspaceId = workspaceId;
+  writeLocalStore(store);
+}
+
+function listManagedWorkspaceIds(): string[] {
   if (!fs.existsSync(WORKSPACES_ROOT)) return [];
-  const entries = fs.readdirSync(WORKSPACES_ROOT, { withFileTypes: true });
-  return entries
+  return fs
+    .readdirSync(WORKSPACES_ROOT, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-    .map((entry) => {
-      const full = path.join(WORKSPACES_ROOT, entry.name);
-      return { id: entry.name, fileCount: countFiles(full, 0) };
-    });
+    .map((entry) => entry.name);
+}
+
+export function listWorkspaces(): WorkspaceEntry[] {
+  const store = readLocalStore();
+  const entries: WorkspaceEntry[] = [];
+
+  for (const reg of store.registeredWorkspaces) {
+    if (!fs.existsSync(reg.path)) continue;
+    try {
+      const stat = fs.statSync(reg.path);
+      if (!stat.isDirectory()) continue;
+      entries.push({
+        id: reg.id,
+        name: reg.name,
+        path: reg.path,
+        kind: 'local',
+        fileCount: countFiles(reg.path, 0),
+      });
+    } catch {
+      // Skip unreadable folders
+    }
+  }
+
+  if (fs.existsSync(WORKSPACES_ROOT)) {
+    for (const item of fs.readdirSync(WORKSPACES_ROOT, { withFileTypes: true })) {
+      if (!item.isDirectory() || item.name.startsWith('.')) continue;
+      const full = path.join(WORKSPACES_ROOT, item.name);
+      entries.push({
+        id: item.name,
+        name: item.name,
+        path: full,
+        kind: 'managed',
+        fileCount: countFiles(full, 0),
+      });
+    }
+  }
+
+  return entries;
+}
+
+export function getDefaultWorkspaceId(): string | null {
+  const store = readLocalStore();
+  const all = listWorkspaces();
+  if (store.lastWorkspaceId && all.some((w) => w.id === store.lastWorkspaceId)) {
+    return store.lastWorkspaceId;
+  }
+  return all[0]?.id ?? null;
+}
+
+/**
+ * Lists subdirectories safely so web-mode users can browse and pick local folders
+ * without needing a native Electron file dialog.
+ */
+export function browseDirectories(rawPath?: string): {
+  currentPath: string;
+  parentPath: string | null;
+  homePath: string;
+  directories: Array<{ name: string; path: string }>;
+} {
+  const homePath = os.homedir();
+  const target = rawPath?.trim() ? path.resolve(expandUserPath(rawPath)) : homePath;
+  if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) {
+    throw new Error(`Directory not found: ${target}`);
+  }
+  const real = fs.realpathSync(target);
+  const parent = path.dirname(real);
+  const dirents = fs.readdirSync(real, { withFileTypes: true });
+  const directories = dirents
+    .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 120)
+    .map((d) => ({
+      name: d.name,
+      path: path.join(real, d.name),
+    }));
+
+  return {
+    currentPath: real,
+    parentPath: parent !== real ? parent : null,
+    homePath,
+    directories,
+  };
 }
 
 function countFiles(dir: string, depth: number): number {
-  if (depth > 4) return 0;
+  if (depth > 3) return 0;
   let total = 0;
-  for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (item.name === '.git' || item.name === 'node_modules') continue;
-    if (item.isDirectory()) total += countFiles(path.join(dir, item.name), depth + 1);
-    else total += 1;
+  try {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (item.name === '.git' || item.name === 'node_modules' || item.name === 'dist' || item.name === '.next') {
+        continue;
+      }
+      if (item.isDirectory()) total += countFiles(path.join(dir, item.name), depth + 1);
+      else total += 1;
+      if (total > 5000) return total;
+    }
+  } catch {
+    return total;
   }
   return total;
 }

@@ -1,8 +1,25 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 
 export const WORKSPACES_ROOT = path.resolve(process.cwd(), 'workspaces');
 export const DATA_ROOT = path.resolve(process.cwd(), '.opencode');
+
+const BLOCKED_ROOT_DIRS = new Set([
+  '/',
+  '/etc',
+  '/proc',
+  '/sys',
+  '/dev',
+  '/boot',
+  '/sbin',
+  '/bin',
+  '/lib',
+  '/lib64',
+  '/usr/bin',
+  '/usr/sbin',
+  '/var/run',
+]);
 
 export const ALLOWED_RUNTIME_ORIGINS = new Set([
   'http://127.0.0.1:11434',
@@ -25,8 +42,69 @@ export function sanitizeWorkspaceId(id: string): string {
   return cleaned;
 }
 
+export function expandUserPath(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes('\0')) {
+    throw new Error('Invalid folder path.');
+  }
+  if (trimmed === '~') return os.homedir();
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return path.join(os.homedir(), trimmed.slice(2));
+  }
+  return trimmed;
+}
+
+/**
+ * Validates a user-chosen local folder before mounting it as a workspace.
+ * Resolves symlinks and rejects sensitive system root directories.
+ */
+export function validateExternalFolderPath(rawPath: string): string {
+  const expanded = expandUserPath(rawPath);
+  const resolved = path.resolve(expanded);
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`Folder does not exist: ${resolved}`);
+  }
+  const stat = fs.statSync(resolved);
+  if (!stat.isDirectory()) {
+    throw new Error(`Path is not a folder: ${resolved}`);
+  }
+  const real = fs.realpathSync(resolved);
+  const normalized = real.replace(/\\/g, '/').toLowerCase();
+  if (BLOCKED_ROOT_DIRS.has(real) || BLOCKED_ROOT_DIRS.has(normalized)) {
+    throw new Error(`Refusing to open system directory: ${real}`);
+  }
+  if (/^[a-z]:\/windows(\/|$)/i.test(normalized)) {
+    throw new Error(`Refusing to open system directory: ${real}`);
+  }
+  return real;
+}
+
+function findRegisteredWorkspacePath(workspaceId: string): string | null {
+  const storeFile = path.join(DATA_ROOT, 'store.json');
+  if (!fs.existsSync(storeFile)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(storeFile, 'utf8')) as {
+      registeredWorkspaces?: Array<{ id?: string; path?: string }>;
+    };
+    const match = raw.registeredWorkspaces?.find((w) => w.id === workspaceId);
+    if (match?.path && typeof match.path === 'string') {
+      return validateExternalFolderPath(match.path);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export function resolveWorkspaceRoot(workspaceId: string): string {
+  if (!workspaceId || !workspaceId.trim()) {
+    throw new Error('No workspace is currently open.');
+  }
   const safeId = sanitizeWorkspaceId(workspaceId);
+  const registered = findRegisteredWorkspacePath(safeId);
+  if (registered) {
+    return registered;
+  }
   const resolved = path.resolve(WORKSPACES_ROOT, safeId);
   if (!resolved.startsWith(WORKSPACES_ROOT + path.sep)) {
     throw new Error('Workspace path escapes workspaces root.');

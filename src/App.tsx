@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { PanelLeft, PanelBottom, MessageSquareCode, Search, Cpu } from 'lucide-react';
+import { PanelLeft, PanelBottom, MessageSquareCode, Search, Cpu, FolderInput } from 'lucide-react';
 import { useIdeStore } from './stores/useIdeStore';
 import { ActivityBar } from './components/ActivityBar';
 import { Sidebar } from './components/Sidebar';
@@ -11,6 +11,8 @@ import { OnboardingModal } from './components/OnboardingModal';
 import { DownloadConfirmModal } from './components/DownloadConfirmModal';
 import { DiffApprovalModal } from './components/DiffApprovalModal';
 import { CommandPalette } from './components/CommandPalette';
+import { OpenFolderModal } from './components/OpenFolderModal';
+import { QuickOpenModal } from './components/QuickOpenModal';
 
 export default function App() {
   const ready = useIdeStore((s) => s.ready);
@@ -20,6 +22,8 @@ export default function App() {
   const toggleBottomPanel = useIdeStore((s) => s.toggleBottomPanel);
   const toggleAssistant = useIdeStore((s) => s.toggleAssistant);
   const setCommandPaletteOpen = useIdeStore((s) => s.setCommandPaletteOpen);
+  const setQuickOpenOpen = useIdeStore((s) => s.setQuickOpenOpen);
+  const pickAndOpenLocalFolder = useIdeStore((s) => s.pickAndOpenLocalFolder);
   const openSpecialTab = useIdeStore((s) => s.openSpecialTab);
   const toast = useIdeStore((s) => s.toast);
 
@@ -32,6 +36,12 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setCommandPaletteOpen(true);
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setQuickOpenOpen(true);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        setQuickOpenOpen(true);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         toggleSidebar();
@@ -42,7 +52,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setCommandPaletteOpen, toggleSidebar, toggleBottomPanel]);
+  }, [setCommandPaletteOpen, setQuickOpenOpen, toggleSidebar, toggleBottomPanel]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--color-chrome)] text-[var(--color-ink-primary)]">
@@ -52,9 +62,15 @@ export default function App() {
           <span className="font-[var(--font-display)] text-xs font-semibold tracking-tight text-[var(--color-ink-primary)] whitespace-nowrap">
             OpenCode Studio
           </span>
-          <span className="hidden text-[11px] text-[var(--color-ink-muted)] sm:inline whitespace-nowrap">
-            {activeWorkspace}
-          </span>
+          <button
+            type="button"
+            onClick={() => void pickAndOpenLocalFolder()}
+            title="Open local folder"
+            className="hidden items-center gap-1 text-[11px] text-[var(--color-ink-muted)] hover:text-[var(--color-ink-primary)] sm:flex whitespace-nowrap"
+          >
+            <FolderInput className="h-3 w-3" />
+            <span>{activeWorkspace || 'Open folder...'}</span>
+          </button>
         </div>
 
         <button
@@ -63,7 +79,7 @@ export default function App() {
           className="hidden h-6 w-full max-w-sm items-center justify-center gap-2 rounded border border-[var(--color-border-hairline)] bg-[var(--color-surface)] px-3 text-[11px] text-[var(--color-ink-muted)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink-secondary)] md:flex"
         >
           <Search className="h-3 w-3" />
-          <span className="truncate">Search commands or models... (Ctrl+Shift+P)</span>
+          <span className="truncate">Search files or commands... (Ctrl+P / Ctrl+Shift+P)</span>
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -131,6 +147,8 @@ export default function App() {
       <DownloadConfirmModal />
       <DiffApprovalModal />
       <CommandPalette />
+      <QuickOpenModal />
+      <OpenFolderModal />
 
       {/* Transient toast notifications */}
       {toast && (

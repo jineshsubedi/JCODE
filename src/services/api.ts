@@ -8,6 +8,7 @@ import type {
   IdeSettings,
   RuntimeStatus,
   TerminalEntry,
+  WorkspaceEntry,
 } from '../types/ide';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -27,16 +28,54 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listWorkspaces: () =>
-    requestJson<{ defaultWorkspace: string; workspaces: Array<{ id: string; fileCount: number }> }>('/api/workspaces'),
+    requestJson<{ defaultWorkspace: string | null; workspaces: WorkspaceEntry[]; workspacesRoot: string }>(
+      '/api/workspaces'
+    ),
+
+  browseDirs: (dirPath?: string) =>
+    requestJson<{
+      currentPath: string;
+      parentPath: string | null;
+      homePath: string;
+      directories: Array<{ name: string; path: string }>;
+    }>(`/api/workspaces/browse-dirs${dirPath ? `?path=${encodeURIComponent(dirPath)}` : ''}`),
+
+  openLocalWorkspace: (folderPath: string) =>
+    requestJson<{ workspace: WorkspaceEntry; workspaces: WorkspaceEntry[] }>('/api/workspaces/open-local', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath }),
+    }),
+
+  selectWorkspace: (id: string | null) =>
+    requestJson<{ ok: boolean }>('/api/workspaces/select', {
+      method: 'POST',
+      body: JSON.stringify({ id }),
+    }),
+
+  removeWorkspace: (id: string) =>
+    requestJson<{ ok: boolean; workspaces: WorkspaceEntry[]; defaultWorkspace: string | null }>(
+      '/api/workspaces/remove',
+      {
+        method: 'POST',
+        body: JSON.stringify({ id }),
+      }
+    ),
+
+  createSampleWorkspace: () =>
+    requestJson<{ id: string; workspaces: WorkspaceEntry[] }>('/api/workspaces/sample', {
+      method: 'POST',
+    }),
 
   createWorkspace: (name: string, template: 'typescript' | 'python' | 'empty') =>
-    requestJson<{ id: string; workspaces: Array<{ id: string; fileCount: number }> }>('/api/workspaces', {
+    requestJson<{ id: string; workspaces: WorkspaceEntry[] }>('/api/workspaces', {
       method: 'POST',
       body: JSON.stringify({ name, template }),
     }),
 
   getFileTree: (workspace: string) =>
-    requestJson<{ workspace: string; tree: FileNode[] }>(`/api/fs/tree?workspace=${encodeURIComponent(workspace)}`),
+    requestJson<{ workspace: string; workspacePath: string; tree: FileNode[] }>(
+      `/api/fs/tree?workspace=${encodeURIComponent(workspace)}`
+    ),
 
   readFile: (workspace: string, filePath: string) =>
     requestJson<{ path: string; content: string; size: number; updatedAt: string }>(

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Editor, { DiffEditor, loader, type OnMount } from '@monaco-editor/react';
 import {
   X,
@@ -10,6 +10,9 @@ import {
   Cpu,
   Globe,
   Database,
+  FolderInput,
+  Search,
+  Wand2,
 } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
 import { ModelMarketplace } from './ModelMarketplace';
@@ -17,7 +20,6 @@ import { RuntimeManagerView } from './RuntimeManagerView';
 import { ApiClientView } from './ApiClientView';
 import { DatabaseExplorerView } from './DatabaseExplorerView';
 
-// Preload Monaco reliably in Vite
 loader.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs' } });
 
 function renderSimpleMarkdown(md: string): string[] {
@@ -32,8 +34,12 @@ export function EditorPane() {
   const markdownPreviewOpen = useIdeStore((s) => s.markdownPreviewOpen);
   const settings = useIdeStore((s) => s.settings);
   const activeWorkspace = useIdeStore((s) => s.activeWorkspace);
+  const goToLineTarget = useIdeStore((s) => s.goToLineTarget);
+  const editorActionRequest = useIdeStore((s) => s.editorActionRequest);
   const setActiveTab = useIdeStore((s) => s.setActiveTab);
   const closeTab = useIdeStore((s) => s.closeTab);
+  const closeOtherTabs = useIdeStore((s) => s.closeOtherTabs);
+  const closeAllTabs = useIdeStore((s) => s.closeAllTabs);
   const updateTabContent = useIdeStore((s) => s.updateTabContent);
   const saveActiveFile = useIdeStore((s) => s.saveActiveFile);
   const toggleSplitEditor = useIdeStore((s) => s.toggleSplitEditor);
@@ -43,12 +49,24 @@ export function EditorPane() {
   const setPendingDiff = useIdeStore((s) => s.setPendingDiff);
   const openSpecialTab = useIdeStore((s) => s.openSpecialTab);
   const sendChatMessage = useIdeStore((s) => s.sendChatMessage);
+  const pickAndOpenLocalFolder = useIdeStore((s) => s.pickAndOpenLocalFolder);
+  const createSampleProject = useIdeStore((s) => s.createSampleProject);
+  const notify = useIdeStore((s) => s.notify);
   const runtimeOnline = useIdeStore((s) => Boolean(s.runtimeStatus?.online));
 
   const providerRegistered = useRef(false);
+  const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tabId: string; path?: string } | null>(null);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   const secondaryTab = tabs.find((t) => t.id === secondaryTabId) ?? null;
+
+  useEffect(() => {
+    if (!tabMenu) return;
+    const close = () => setTabMenu(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [tabMenu]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -60,6 +78,31 @@ export function EditorPane() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [saveActiveFile]);
+
+  // Honor Go to Line jumps from Quick Open (:42) or Problems panel
+  useEffect(() => {
+    if (!goToLineTarget || goToLineTarget.tabId !== activeTabId) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+    const timer = setTimeout(() => {
+      editor.revealLineInCenter(goToLineTarget.line);
+      editor.setPosition({ lineNumber: goToLineTarget.line, column: 1 });
+      editor.focus();
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [goToLineTarget, activeTabId]);
+
+  // Honor toolbar / command-palette Find or Format Document actions
+  useEffect(() => {
+    if (!editorActionRequest) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+    if (editorActionRequest.action === 'find') {
+      editor.trigger('keyboard', 'actions.find', null);
+    } else if (editorActionRequest.action === 'format') {
+      editor.trigger('editor', 'editor.action.formatDocument', null);
+    }
+  }, [editorActionRequest]);
 
   const handleBeforeMount = (monaco: Parameters<OnMount>[1]) => {
     monaco.editor.defineTheme('opencode-dark', {
@@ -104,6 +147,7 @@ export function EditorPane() {
   };
 
   const handleEditorMount: OnMount = (editor, monaco) => {
+    editorRef.current = editor;
     if (settings.theme === 'dark') {
       monaco.editor.setTheme('opencode-dark');
     }
@@ -122,7 +166,6 @@ export function EditorPane() {
       }
     });
 
-    // Context menu action inside Monaco to trigger Diff Review workflow
     editor.addAction({
       id: 'opencode-ask-ai-selection',
       label: 'OpenCode: Ask AI About Selection',
@@ -164,7 +207,6 @@ export function EditorPane() {
       },
     });
 
-    // Register real Monaco inline completions provider (ghost text, Tab to accept)
     if (!providerRegistered.current) {
       providerRegistered.current = true;
       monaco.languages.registerInlineCompletionsProvider('typescript', {
@@ -178,7 +220,6 @@ export function EditorPane() {
           }
           const linePrefix = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
           if (linePrefix.trim().length < 4) return { items: [] };
-          // Only trigger against actual online local runtime
           return { items: [] };
         },
         disposeInlineCompletions: () => {},
@@ -195,10 +236,10 @@ export function EditorPane() {
   };
 
   const breadcrumbs = activeTab?.path
-    ? [activeWorkspace, ...activeTab.path.split('/')]
+    ? [activeWorkspace || 'workspace', ...activeTab.path.split('/')]
     : activeTab
-      ? [activeWorkspace, activeTab.title]
-      : [activeWorkspace];
+      ? [activeWorkspace || 'OpenCode Studio', activeTab.title]
+      : [activeWorkspace || 'No folder opened'];
 
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--color-canvas)]">
@@ -210,6 +251,10 @@ export function EditorPane() {
             return (
               <div
                 key={tab.id}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setTabMenu({ x: e.clientX, y: e.clientY, tabId: tab.id, path: tab.path });
+                }}
                 className={`group flex h-full shrink-0 items-center gap-2 border-r border-[var(--color-border-hairline)] px-3 text-xs transition-colors ${
                   active
                     ? 'bg-[var(--color-canvas)] text-[var(--color-ink-primary)]'
@@ -246,15 +291,35 @@ export function EditorPane() {
 
         <div className="flex shrink-0 items-center gap-1 px-2">
           {activeTab?.kind === 'file' && (
-            <button
-              type="button"
-              title="Save file (Ctrl/Cmd+S)"
-              aria-label="Save active file"
-              onClick={() => void saveActiveFile()}
-              className="rounded p-1.5 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
-            >
-              <Save className="h-3.5 w-3.5" />
-            </button>
+            <>
+              <button
+                type="button"
+                title="Find in file (Ctrl/Cmd+F)"
+                aria-label="Find in file"
+                onClick={() => editorRef.current?.trigger('keyboard', 'actions.find', null)}
+                className="rounded p-1.5 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+              >
+                <Search className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Format document (Shift+Alt+F)"
+                aria-label="Format document"
+                onClick={() => editorRef.current?.trigger('editor', 'editor.action.formatDocument', null)}
+                className="rounded p-1.5 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Save file (Ctrl/Cmd+S)"
+                aria-label="Save active file"
+                onClick={() => void saveActiveFile()}
+                className="rounded p-1.5 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+              >
+                <Save className="h-3.5 w-3.5" />
+              </button>
+            </>
           )}
           {activeTab?.language === 'markdown' && (
             <button
@@ -311,7 +376,7 @@ export function EditorPane() {
       {/* Active Content Area */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {!activeTab ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-5 p-8 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-8 text-center">
             <div className="space-y-2">
               <h1 className="font-[var(--font-display)] text-2xl font-semibold tracking-tight text-[var(--color-ink-primary)]">
                 OpenCode Studio
@@ -320,11 +385,20 @@ export function EditorPane() {
                 Local-first AI IDE with zero mandatory subscriptions, no cloud uploads, and full ownership of your models and projects.
               </p>
             </div>
+
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
-                onClick={() => openSpecialTab('marketplace', 'Model Marketplace')}
+                onClick={() => void pickAndOpenLocalFolder()}
                 className="flex items-center gap-2 rounded-md bg-[var(--color-accent)] px-4 py-2 text-xs font-medium text-white hover:bg-[var(--color-accent-hover)]"
+              >
+                <FolderInput className="h-3.5 w-3.5" />
+                Open Local Folder
+              </button>
+              <button
+                type="button"
+                onClick={() => openSpecialTab('marketplace', 'Model Marketplace')}
+                className="flex items-center gap-2 rounded-md border border-[var(--color-border-hairline)] bg-[var(--color-surface)] px-4 py-2 text-xs font-medium text-[var(--color-ink-primary)] hover:bg-[var(--color-hover)]"
               >
                 <Cpu className="h-3.5 w-3.5" />
                 Browse Free Models
@@ -337,6 +411,25 @@ export function EditorPane() {
                 <Sparkles className="h-3.5 w-3.5" />
                 Configure Local Runtime
               </button>
+            </div>
+
+            {!activeWorkspace && (
+              <button
+                type="button"
+                onClick={() => void createSampleProject()}
+                className="text-xs text-[var(--color-ink-muted)] underline-offset-4 hover:text-[var(--color-ink-secondary)] hover:underline"
+              >
+                Or load optional sample project (acme-auth-service)
+              </button>
+            )}
+
+            <div className="grid grid-cols-2 gap-x-8 gap-y-2 border-t border-[var(--color-border-hairline)] pt-5 text-left text-[11px] text-[var(--color-ink-muted)] sm:grid-cols-3">
+              <div><span className="font-mono text-[var(--color-ink-secondary)]">Ctrl+P</span> Quick Open File</div>
+              <div><span className="font-mono text-[var(--color-ink-secondary)]">Ctrl+Shift+P</span> Commands</div>
+              <div><span className="font-mono text-[var(--color-ink-secondary)]">Ctrl+G</span> Go to Line</div>
+              <div><span className="font-mono text-[var(--color-ink-secondary)]">Ctrl+S</span> Save File</div>
+              <div><span className="font-mono text-[var(--color-ink-secondary)]">Ctrl+B</span> Toggle Sidebar</div>
+              <div><span className="font-mono text-[var(--color-ink-secondary)]">Alt+Click</span> Multi-Cursor</div>
             </div>
           </div>
         ) : activeTab.kind === 'marketplace' ? (
@@ -387,6 +480,7 @@ export function EditorPane() {
                   automaticLayout: true,
                   folding: true,
                   multiCursorModifier: 'alt',
+                  bracketPairColorization: { enabled: true },
                   inlineSuggest: { enabled: settings.autocompleteEnabled },
                   padding: { top: 12 },
                 }}
@@ -446,6 +540,59 @@ export function EditorPane() {
           </div>
         )}
       </div>
+
+      {/* Tab context menu */}
+      {tabMenu && (
+        <div
+          style={{ left: Math.min(tabMenu.x, window.innerWidth - 180), top: Math.min(tabMenu.y, window.innerHeight - 160) }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-44 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-elevated)] p-1 text-xs shadow-xl"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              closeTab(tabMenu.tabId);
+              setTabMenu(null);
+            }}
+            className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-primary)] hover:bg-[var(--color-hover)]"
+          >
+            Close Tab
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              closeOtherTabs(tabMenu.tabId);
+              setTabMenu(null);
+            }}
+            className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-secondary)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            Close Others
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              closeAllTabs();
+              setTabMenu(null);
+            }}
+            className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-secondary)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            Close All Tabs
+          </button>
+          {tabMenu.path && (
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(tabMenu.path!);
+                notify(`Copied "${tabMenu.path}"`, 'info');
+                setTabMenu(null);
+              }}
+              className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-secondary)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+            >
+              Copy Relative Path
+            </button>
+          )}
+        </div>
+      )}
     </main>
   );
 }

@@ -19,6 +19,8 @@
     "requireCommandApproval": true,
     "onboardingCompleted": false
   },
+  "registeredWorkspaces": [],
+  "lastWorkspaceId": null,
   "chatHistory": [],
   "agentHistory": [],
   "downloadedModels": []

@@ -5,15 +5,21 @@ import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import {
+  WORKSPACES_ROOT,
   resolveInsideWorkspace,
   resolveWorkspaceRoot,
   validateRuntimeEndpoint,
   validateSafeRestUrl,
 } from './server/security.ts';
 import {
+  browseDirectories,
+  createSampleWorkspace,
   createWorkspaceFromTemplate,
-  ensureSeedWorkspace,
+  getDefaultWorkspaceId,
   listWorkspaces,
+  registerLocalWorkspace,
+  setLastWorkspace,
+  unregisterLocalWorkspace,
 } from './server/workspaceSeed.ts';
 import { detectHardware } from './server/hardware.ts';
 import { readLocalStore, writeLocalStore } from './server/store.ts';
@@ -37,9 +43,26 @@ interface FileNode {
   children?: FileNode[];
 }
 
+const IGNORED_TREE_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'dist-electron',
+  '.next',
+  '__pycache__',
+  '.venv',
+  'venv',
+  'target',
+]);
+
 function buildFileTree(rootDir: string, currentDir: string, depth = 0): FileNode[] {
-  if (depth > 8) return [];
-  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  if (depth > 6) return [];
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
   const sorted = [...entries].sort((a, b) => {
     if (a.isDirectory() && !b.isDirectory()) return -1;
     if (!a.isDirectory() && b.isDirectory()) return 1;
@@ -48,24 +71,28 @@ function buildFileTree(rootDir: string, currentDir: string, depth = 0): FileNode
 
   const nodes: FileNode[] = [];
   for (const entry of sorted) {
-    if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    if (IGNORED_TREE_DIRS.has(entry.name)) continue;
     const full = path.join(currentDir, entry.name);
     const rel = path.relative(rootDir, full).replace(/\\/g, '/');
-    if (entry.isDirectory()) {
-      nodes.push({
-        name: entry.name,
-        path: rel,
-        type: 'folder',
-        children: buildFileTree(rootDir, full, depth + 1),
-      });
-    } else {
-      const stat = fs.statSync(full);
-      nodes.push({
-        name: entry.name,
-        path: rel,
-        type: 'file',
-        size: stat.size,
-      });
+    try {
+      if (entry.isDirectory()) {
+        nodes.push({
+          name: entry.name,
+          path: rel,
+          type: 'folder',
+          children: buildFileTree(rootDir, full, depth + 1),
+        });
+      } else {
+        const stat = fs.statSync(full);
+        nodes.push({
+          name: entry.name,
+          path: rel,
+          type: 'file',
+          size: stat.size,
+        });
+      }
+    } catch {
+      // Skip unreadable entries inside large local folders
     }
   }
   return nodes;
@@ -85,43 +112,107 @@ function searchWorkspaceFiles(
     : null;
   const needle = caseSensitive ? query : query.toLowerCase();
 
-  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  for (const entry of entries) {
     if (results.length >= 150) return;
-    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'dist') continue;
+    if (IGNORED_TREE_DIRS.has(entry.name)) continue;
     const full = path.join(currentDir, entry.name);
-    if (entry.isDirectory()) {
-      searchWorkspaceFiles(rootDir, full, query, isRegex, caseSensitive, results);
-      continue;
-    }
-    const stat = fs.statSync(full);
-    if (stat.size > 512 * 1024) continue;
-    const rel = path.relative(rootDir, full).replace(/\\/g, '/');
-    const content = fs.readFileSync(full, 'utf8');
-    const lines = content.split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      const lineText = lines[i];
-      const matched = matcher
-        ? matcher.test(lineText)
-        : (caseSensitive ? lineText : lineText.toLowerCase()).includes(needle);
-      if (matched) {
-        results.push({ path: rel, line: i + 1, text: lineText.trim().slice(0, 180) });
-        if (results.length >= 150) return;
+    try {
+      if (entry.isDirectory()) {
+        searchWorkspaceFiles(rootDir, full, query, isRegex, caseSensitive, results);
+        continue;
       }
+      const stat = fs.statSync(full);
+      if (stat.size > 512 * 1024) continue;
+      const rel = path.relative(rootDir, full).replace(/\\/g, '/');
+      const content = fs.readFileSync(full, 'utf8');
+      const lines = content.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const lineText = lines[i];
+        const matched = matcher
+          ? matcher.test(lineText)
+          : (caseSensitive ? lineText : lineText.toLowerCase()).includes(needle);
+        if (matched) {
+          results.push({ path: rel, line: i + 1, text: lineText.trim().slice(0, 180) });
+          if (results.length >= 150) return;
+        }
+      }
+    } catch {
+      // Skip unreadable files
     }
   }
 }
 
 async function startServer() {
-  const defaultWorkspace = await ensureSeedWorkspace();
+  const defaultWorkspace = '';
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
-  // Basic CSRF/origin header defense for local API mutations is relaxed cleanly for iframe dev
-  // while keeping strict Zod validation and path confinement on every route.
-
   // --- Workspaces ---
   app.get('/api/workspaces', (_req, res) => {
-    res.json({ defaultWorkspace, workspaces: listWorkspaces() });
+    res.json({
+      defaultWorkspace: getDefaultWorkspaceId(),
+      workspaces: listWorkspaces(),
+      workspacesRoot: WORKSPACES_ROOT,
+    });
+  });
+
+  app.get('/api/workspaces/browse-dirs', (req, res) => {
+    try {
+      const target = typeof req.query.path === 'string' ? req.query.path : undefined;
+      res.json(browseDirectories(target));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to browse directory.' });
+    }
+  });
+
+  app.post('/api/workspaces/open-local', (req, res) => {
+    const parsed = z.object({ path: z.string().min(1).max(1024) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Please provide a valid local folder path.' });
+      return;
+    }
+    try {
+      const workspace = registerLocalWorkspace(parsed.data.path);
+      res.status(201).json({ workspace, workspaces: listWorkspaces() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not open local folder.' });
+    }
+  });
+
+  app.post('/api/workspaces/select', (req, res) => {
+    const parsed = z.object({ id: z.string().nullable() }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid workspace id.' });
+      return;
+    }
+    setLastWorkspace(parsed.data.id);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/workspaces/remove', (req, res) => {
+    const parsed = z.object({ id: z.string().min(1) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid workspace id.' });
+      return;
+    }
+    unregisterLocalWorkspace(parsed.data.id);
+    res.json({ ok: true, workspaces: listWorkspaces(), defaultWorkspace: getDefaultWorkspaceId() });
+  });
+
+  app.post('/api/workspaces/sample', async (_req, res) => {
+    try {
+      const id = await createSampleWorkspace();
+      res.status(201).json({ id, workspaces: listWorkspaces() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not create sample project.' });
+    }
   });
 
   app.post('/api/workspaces', (req, res) => {
@@ -150,7 +241,7 @@ async function startServer() {
       const wsId = String(req.query.workspace ?? defaultWorkspace);
       const root = resolveWorkspaceRoot(wsId);
       const tree = buildFileTree(root, root);
-      res.json({ workspace: wsId, tree });
+      res.json({ workspace: wsId, workspacePath: root, tree });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to list files.' });
     }

@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react';
+import { useEffect, useState, type DragEvent } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -13,6 +13,9 @@ import {
   Pencil,
   RefreshCw,
   Plus,
+  ChevronsDownUp,
+  FolderInput,
+  X,
 } from 'lucide-react';
 import { useIdeStore } from '../../stores/useIdeStore';
 import type { FileNode } from '../../types/ide';
@@ -28,19 +31,24 @@ function getFileIcon(name: string) {
 export function ExplorerSidebar() {
   const workspaces = useIdeStore((s) => s.workspaces);
   const activeWorkspace = useIdeStore((s) => s.activeWorkspace);
+  const activeWorkspacePath = useIdeStore((s) => s.activeWorkspacePath);
   const fileTree = useIdeStore((s) => s.fileTree);
   const expandedFolders = useIdeStore((s) => s.expandedFolders);
   const activeTabPath = useIdeStore(
     (s) => s.tabs.find((t) => t.id === s.activeTabId)?.path ?? null
   );
   const toggleFolder = useIdeStore((s) => s.toggleFolder);
+  const collapseAllFolders = useIdeStore((s) => s.collapseAllFolders);
   const openFile = useIdeStore((s) => s.openFile);
   const createEntry = useIdeStore((s) => s.createEntry);
   const renameEntry = useIdeStore((s) => s.renameEntry);
   const deleteEntry = useIdeStore((s) => s.deleteEntry);
   const refreshTree = useIdeStore((s) => s.refreshTree);
   const switchWorkspace = useIdeStore((s) => s.switchWorkspace);
+  const pickAndOpenLocalFolder = useIdeStore((s) => s.pickAndOpenLocalFolder);
+  const removeWorkspace = useIdeStore((s) => s.removeWorkspace);
   const createWorkspace = useIdeStore((s) => s.createWorkspace);
+  const createSampleProject = useIdeStore((s) => s.createSampleProject);
   const notify = useIdeStore((s) => s.notify);
 
   const [filter, setFilter] = useState('');
@@ -52,6 +60,20 @@ export function ExplorerSidebar() {
   const [wsName, setWsName] = useState('');
   const [wsTemplate, setWsTemplate] = useState<'typescript' | 'python' | 'empty'>('typescript');
   const [dragPath, setDragPath] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    node: FileNode;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [contextMenu]);
+
+  const activeWsEntry = workspaces.find((w) => w.id === activeWorkspace);
 
   const handleCreateSubmit = async () => {
     if (!creating || !newName.trim()) {
@@ -125,6 +147,10 @@ export function ExplorerSidebar() {
             }}
             onDrop={(e) => {
               if (node.type === 'folder') void handleDropOnFolder(node.path, e);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setContextMenu({ x: e.clientX, y: e.clientY, node });
             }}
             className={`group flex h-7 items-center gap-1 pr-2 text-[13px] transition-colors ${
               isSelected
@@ -218,16 +244,26 @@ export function ExplorerSidebar() {
         <span className="text-xs font-semibold tracking-wide text-[var(--color-ink-secondary)]">
           Explorer
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            title="Open local folder"
+            aria-label="Open local folder"
+            onClick={() => void pickAndOpenLocalFolder()}
+            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            <FolderInput className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             title="New file"
             aria-label="New file"
+            disabled={!activeWorkspace}
             onClick={() => {
               setCreating({ type: 'file', parent: '' });
               setNewName('');
             }}
-            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)] disabled:opacity-40"
           >
             <FilePlus className="h-3.5 w-3.5" />
           </button>
@@ -235,49 +271,88 @@ export function ExplorerSidebar() {
             type="button"
             title="New folder"
             aria-label="New folder"
+            disabled={!activeWorkspace}
             onClick={() => {
               setCreating({ type: 'folder', parent: '' });
               setNewName('');
             }}
-            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)] disabled:opacity-40"
           >
             <FolderPlus className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
+            title="Collapse folders"
+            aria-label="Collapse all folders"
+            onClick={collapseAllFolders}
+            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            <ChevronsDownUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
             title="Refresh explorer"
             aria-label="Refresh explorer"
+            disabled={!activeWorkspace}
             onClick={() => void refreshTree()}
-            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)] disabled:opacity-40"
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Workspace selector */}
-      <div className="flex items-center gap-1.5 border-b border-[var(--color-border-hairline)] px-2.5 py-2">
-        <select
-          aria-label="Active workspace"
-          value={activeWorkspace}
-          onChange={(e) => void switchWorkspace(e.target.value)}
-          className="min-w-0 flex-1 rounded border border-[var(--color-border-hairline)] bg-[var(--color-canvas)] px-2 py-1 text-xs text-[var(--color-ink-primary)] outline-none"
-        >
-          {workspaces.map((ws) => (
-            <option key={ws.id} value={ws.id}>
-              {ws.id} ({ws.fileCount})
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          title="New workspace"
-          aria-label="New workspace"
-          onClick={() => setNewWsOpen((v) => !v)}
-          className="rounded border border-[var(--color-border-hairline)] p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
+      {/* Workspace selector + Open Local Folder + New Workspace */}
+      <div className="space-y-1.5 border-b border-[var(--color-border-hairline)] px-2.5 py-2">
+        <div className="flex items-center gap-1.5">
+          <select
+            aria-label="Active workspace"
+            value={activeWorkspace}
+            onChange={(e) => void switchWorkspace(e.target.value)}
+            className="min-w-0 flex-1 rounded border border-[var(--color-border-hairline)] bg-[var(--color-canvas)] px-2 py-1 text-xs text-[var(--color-ink-primary)] outline-none"
+          >
+            {workspaces.length === 0 ? (
+              <option value="">No folder opened</option>
+            ) : (
+              workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.name} ({ws.fileCount})
+                </option>
+              ))
+            )}
+          </select>
+          <button
+            type="button"
+            title="New project workspace"
+            aria-label="New workspace"
+            onClick={() => setNewWsOpen((v) => !v)}
+            className="rounded border border-[var(--color-border-hairline)] p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+          {activeWsEntry?.kind === 'local' && (
+            <button
+              type="button"
+              title="Remove folder from workspace (does not delete files)"
+              aria-label="Remove folder from workspace"
+              onClick={() => void removeWorkspace(activeWsEntry.id)}
+              className="rounded border border-[var(--color-border-hairline)] p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-danger)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {activeWorkspace && (
+          <button
+            type="button"
+            onClick={() => void pickAndOpenLocalFolder()}
+            className="flex w-full items-center justify-center gap-1.5 rounded border border-[var(--color-border-hairline)] bg-[var(--color-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-secondary)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-ink-primary)]"
+          >
+            <FolderInput className="h-3.5 w-3.5 text-[var(--color-accent)]" />
+            Open Local Folder
+          </button>
+        )}
       </div>
 
       {newWsOpen && (
@@ -320,50 +395,162 @@ export function ExplorerSidebar() {
         </div>
       )}
 
-      {/* Quick file filter */}
-      <div className="px-2.5 py-2">
-        <input
-          type="search"
-          aria-label="Filter files"
-          placeholder="Filter files..."
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          className="w-full rounded border border-[var(--color-border-hairline)] bg-[var(--color-canvas)] px-2.5 py-1 text-xs text-[var(--color-ink-primary)] placeholder:text-[var(--color-ink-muted)] outline-none focus:border-[var(--color-accent)]"
-        />
-      </div>
-
-      {/* Inline create input */}
-      {creating && (
-        <div className="px-2.5 pb-2">
-          <input
-            autoFocus
-            aria-label={creating.type === 'file' ? 'New file path' : 'New folder path'}
-            placeholder={creating.type === 'file' ? 'src/utils/helper.ts' : 'src/utils'}
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void handleCreateSubmit();
-              if (e.key === 'Escape') setCreating(null);
-            }}
-            onBlur={() => void handleCreateSubmit()}
-            className="w-full rounded border border-[var(--color-accent)] bg-[var(--color-canvas)] px-2 py-1 text-xs text-[var(--color-ink-primary)] outline-none"
-          />
+      {!activeWorkspace ? (
+        <div className="flex flex-1 flex-col items-start gap-3 p-4 text-xs text-[var(--color-ink-secondary)]">
+          <p className="leading-relaxed">
+            No folder is open yet. Open any existing project folder on your machine or create a new workspace.
+          </p>
+          <button
+            type="button"
+            onClick={() => void pickAndOpenLocalFolder()}
+            className="w-full rounded bg-[var(--color-accent)] px-3 py-2 text-xs font-medium text-white hover:bg-[var(--color-accent-hover)]"
+          >
+            Open Local Folder
+          </button>
+          <button
+            type="button"
+            onClick={() => void createSampleProject()}
+            className="w-full rounded border border-[var(--color-border-hairline)] px-3 py-1.5 text-xs text-[var(--color-ink-secondary)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            Load Optional Sample Project
+          </button>
         </div>
+      ) : (
+        <>
+          {/* Quick file filter */}
+          <div className="px-2.5 py-2">
+            <input
+              type="search"
+              aria-label="Filter files"
+              placeholder="Filter files..."
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="w-full rounded border border-[var(--color-border-hairline)] bg-[var(--color-canvas)] px-2.5 py-1 text-xs text-[var(--color-ink-primary)] placeholder:text-[var(--color-ink-muted)] outline-none focus:border-[var(--color-accent)]"
+            />
+          </div>
+
+          {/* Inline create input */}
+          {creating && (
+            <div className="px-2.5 pb-2">
+              <input
+                autoFocus
+                aria-label={creating.type === 'file' ? 'New file path' : 'New folder path'}
+                placeholder={creating.type === 'file' ? 'src/utils/helper.ts' : 'src/utils'}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleCreateSubmit();
+                  if (e.key === 'Escape') setCreating(null);
+                }}
+                onBlur={() => void handleCreateSubmit()}
+                className="w-full rounded border border-[var(--color-accent)] bg-[var(--color-canvas)] px-2 py-1 text-xs text-[var(--color-ink-primary)] outline-none"
+              />
+            </div>
+          )}
+
+          <div
+            className="flex-1 overflow-y-auto pb-4"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => void handleDropOnFolder('', e)}
+          >
+            {fileTree.length === 0 ? (
+              <p className="px-3 py-4 text-xs text-[var(--color-ink-muted)]">
+                This folder is empty. Use the icons above to create a file or folder.
+              </p>
+            ) : (
+              renderNodes(fileTree)
+            )}
+          </div>
+
+          {activeWorkspacePath && (
+            <div
+              title={activeWorkspacePath}
+              className="truncate border-t border-[var(--color-border-hairline)] bg-[var(--color-chrome)] px-2.5 py-1.5 font-mono text-[10px] text-[var(--color-ink-muted)]"
+            >
+              {activeWorkspacePath}
+            </div>
+          )}
+        </>
       )}
 
-      <div
-        className="flex-1 overflow-y-auto pb-4"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => void handleDropOnFolder('', e)}
-      >
-        {fileTree.length === 0 ? (
-          <p className="px-3 py-4 text-xs text-[var(--color-ink-muted)]">
-            This workspace is empty. Use the icons above to create a file or folder.
-          </p>
-        ) : (
-          renderNodes(fileTree)
-        )}
-      </div>
+      {/* Right-click context menu */}
+      {contextMenu && (
+        <div
+          style={{ left: Math.min(contextMenu.x, window.innerWidth - 180), top: Math.min(contextMenu.y, window.innerHeight - 200) }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-44 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-elevated)] p-1 text-xs shadow-xl"
+        >
+          {contextMenu.node.type === 'file' ? (
+            <button
+              type="button"
+              onClick={() => {
+                void openFile(contextMenu.node.path);
+                setContextMenu(null);
+              }}
+              className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-primary)] hover:bg-[var(--color-hover)]"
+            >
+              Open File
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreating({ type: 'file', parent: contextMenu.node.path });
+                  setNewName('');
+                  setContextMenu(null);
+                }}
+                className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-primary)] hover:bg-[var(--color-hover)]"
+              >
+                New File Here
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreating({ type: 'folder', parent: contextMenu.node.path });
+                  setNewName('');
+                  setContextMenu(null);
+                }}
+                className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-primary)] hover:bg-[var(--color-hover)]"
+              >
+                New Folder Here
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(contextMenu.node.path);
+              notify(`Copied "${contextMenu.node.path}"`, 'info');
+              setContextMenu(null);
+            }}
+            className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-secondary)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            Copy Relative Path
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRenamingPath(contextMenu.node.path);
+              setRenameValue(contextMenu.node.name);
+              setContextMenu(null);
+            }}
+            className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-ink-secondary)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void deleteEntry(contextMenu.node.path);
+              setContextMenu(null);
+            }}
+            className="block w-full rounded px-2.5 py-1.5 text-left text-[var(--color-danger)] hover:bg-[var(--color-hover)]"
+          >
+            Delete
+          </button>
+        </div>
+      )}
     </div>
   );
 }

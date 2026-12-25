@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Terminal, AlertTriangle, ScrollText, Bug, Bot, Download, X, ChevronUp } from 'lucide-react';
+import { Terminal, AlertTriangle, ScrollText, Bug, Bot, Download, X, ChevronUp, Trash2 } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
 import type { BottomTabId } from '../types/ide';
 
@@ -24,11 +24,14 @@ export function BottomPanel() {
   const cancelDownloadJob = useIdeStore((s) => s.cancelDownloadJob);
   const terminalHistory = useIdeStore((s) => s.terminalHistory);
   const runTerminalCommand = useIdeStore((s) => s.runTerminalCommand);
-  const openFile = useIdeStore((s) => s.openFile);
+  const clearTerminal = useIdeStore((s) => s.clearTerminal);
+  const goToLine = useIdeStore((s) => s.goToLine);
   const activeWorkspace = useIdeStore((s) => s.activeWorkspace);
+  const activeWorkspacePath = useIdeStore((s) => s.activeWorkspacePath);
   const requireCommandApproval = useIdeStore((s) => s.settings.requireCommandApproval);
 
   const [cmdInput, setCmdInput] = useState('');
+  const [historyCursor, setHistoryCursor] = useState<number | null>(null);
   const [pendingApprovalCmd, setPendingApprovalCmd] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
 
@@ -88,14 +91,27 @@ export function BottomPanel() {
             );
           })}
         </div>
-        <button
-          type="button"
-          aria-label="Collapse bottom panel"
-          onClick={toggleBottomPanel}
-          className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
-        >
-          <ChevronUp className="h-3.5 w-3.5 rotate-180" />
-        </button>
+        <div className="flex items-center gap-1">
+          {(activeTab === 'terminal' || activeTab === 'debug-console') && terminalHistory.length > 0 && (
+            <button
+              type="button"
+              title="Clear terminal output"
+              aria-label="Clear terminal"
+              onClick={clearTerminal}
+              className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Collapse bottom panel"
+            onClick={toggleBottomPanel}
+            className="rounded p-1 text-[var(--color-ink-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            <ChevronUp className="h-3.5 w-3.5 rotate-180" />
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto bg-[var(--color-canvas)] font-mono text-xs">
@@ -104,7 +120,9 @@ export function BottomPanel() {
             <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
               {terminalHistory.length === 0 ? (
                 <div className="text-[var(--color-ink-muted)]">
-                  Workspace terminal ready ({activeWorkspace}). Commands run inside the workspace root using allowlisted executables (ls, node, npm, git, cat, grep, pwd).
+                  {activeWorkspace
+                    ? `Workspace terminal ready (${activeWorkspacePath || activeWorkspace}). Use ArrowUp/Down for command history. Allowlisted executables: ls, node, npm, git, cat, grep, pwd.`
+                    : 'Open a local folder in Explorer to enable the workspace terminal.'}
                 </div>
               ) : (
                 terminalHistory.map((entry) => (
@@ -166,7 +184,30 @@ export function BottomPanel() {
                 aria-label="Terminal command input"
                 placeholder="Type a command (e.g. ls -la, node --version, git status)..."
                 value={cmdInput}
-                onChange={(e) => setCmdInput(e.target.value)}
+                onChange={(e) => {
+                  setCmdInput(e.target.value);
+                  setHistoryCursor(null);
+                }}
+                onKeyDown={(e) => {
+                  if (terminalHistory.length === 0) return;
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    const next = historyCursor === null ? terminalHistory.length - 1 : Math.max(0, historyCursor - 1);
+                    setHistoryCursor(next);
+                    setCmdInput(terminalHistory[next].command);
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (historyCursor === null) return;
+                    const next = historyCursor + 1;
+                    if (next >= terminalHistory.length) {
+                      setHistoryCursor(null);
+                      setCmdInput('');
+                    } else {
+                      setHistoryCursor(next);
+                      setCmdInput(terminalHistory[next].command);
+                    }
+                  }
+                }}
                 disabled={running}
                 className="flex-1 bg-transparent text-xs text-[var(--color-ink-primary)] placeholder:text-[var(--color-ink-muted)] outline-none"
               />
@@ -192,7 +233,7 @@ export function BottomPanel() {
                 <button
                   key={`${d.path}:${d.line}:${i}`}
                   type="button"
-                  onClick={() => void openFile(d.path)}
+                  onClick={() => void goToLine(d.line, d.path)}
                   className="flex w-full items-center justify-between gap-4 px-2 py-1.5 text-left hover:bg-[var(--color-hover)]"
                 >
                   <div className="flex min-w-0 items-center gap-2">

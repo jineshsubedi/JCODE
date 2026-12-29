@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpuLoadPercent, parseAmdSysfs, parseCudaVersion, parseNvidiaSmi, parseOllamaPs } from './parsers.ts';
+import { cpuLoadPercent, parseAmdSysfs, parseCudaVersion, parseNvidiaSmi, parseOllamaPs, parseWindowsVideoControllers } from './parsers.ts';
 
 const NVIDIA = [
   'NVIDIA GeForce RTX 4070, 551.23, 12282, 2048, 37, [N/A], 4, 16',
@@ -62,4 +62,13 @@ test('parseOllamaPs classifies GPU residency', () => {
   assert.equal(parseOllamaPs({ models: [{ name: 'a', size: 4 * gb, size_vram: 0 }] }).status, 'cpu');
   assert.equal(parseOllamaPs({ models: [{ name: 'a', size: 4 * gb, size_vram: 2 * gb }] }).status, 'partial');
   assert.equal(parseOllamaPs('nope').status, 'unknown');
+});
+
+test('parseWindowsVideoControllers handles one object, an array, and junk', () => {
+  const one = parseWindowsVideoControllers('{"Name":"Intel(R) UHD Graphics 620","DriverVersion":"27.20"}');
+  assert.equal(one[0].vendor, 'intel');
+  assert.equal(one[0].vramTotalGb, null);
+  const many = parseWindowsVideoControllers('[{"Name":"NVIDIA GeForce GTX 1650"},{"Name":"AMD Radeon(TM) Graphics"}]');
+  assert.deepEqual(many.map((g) => g.vendor), ['nvidia', 'amd']);
+  assert.deepEqual(parseWindowsVideoControllers('not json'), []);
 });

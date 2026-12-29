@@ -1,6 +1,11 @@
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { GpuSample } from '../shared/monitor.ts';
+import { gpuQueryArgs, parseAmdSysfs, parseNvidiaSmi, parseWindowsVideoControllers } from './monitor/parsers.ts';
+import { DATA_ROOT } from './security.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,6 +20,7 @@ export interface HardwareProfile {
   freeDiskGb: number | null;
   gpuName: string | null;
   vramGb: number | null;
+  gpus: GpuSample[];
   accelerators: string[];
   detectedBinaries: {
     ollama: string | null;
@@ -48,47 +54,78 @@ export async function detectHardware(): Promise<HardwareProfile> {
         ? `Windows ${os.release()}`
         : `Linux ${os.release()}`;
 
-  // Detect free disk space safely without shell
+  // Free disk space where models and data live (cross-platform, no subprocess)
   let freeDiskGb: number | null = null;
-  if (platform !== 'win32') {
-    const dfOut = await tryExec('df', ['-Pk', process.cwd()]);
-    if (dfOut) {
-      const lines = dfOut.split('\n');
-      if (lines.length >= 2) {
-        const cols = lines[1].trim().split(/\s+/);
-        const availKb = Number(cols[3]);
-        if (Number.isFinite(availKb)) {
-          freeDiskGb = Number((availKb / 1024 ** 2).toFixed(1));
-        }
-      }
-    }
+  try {
+    let dir = DATA_ROOT;
+    while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+    const st = fs.statfsSync(dir);
+    freeDiskGb = Number(((st.bavail * st.bsize) / 1024 ** 3).toFixed(1));
+  } catch {
+    freeDiskGb = null;
   }
 
-  // Detect NVIDIA GPU via nvidia-smi if present
-  let gpuName: string | null = null;
-  let vramGb: number | null = null;
   const accelerators: string[] = ['CPU'];
+  let gpus: GpuSample[] = [];
 
-  const nvidiaOut = await tryExec('nvidia-smi', [
-    '--query-gpu=name,memory.total',
-    '--format=csv,noheader,nounits',
-  ]);
+  const nvidiaOut = await tryExec('nvidia-smi', gpuQueryArgs());
   if (nvidiaOut) {
-    const first = nvidiaOut.split('\n')[0];
-    const [name, memMb] = first.split(',').map((s) => s.trim());
-    if (name) {
-      gpuName = name;
-      accelerators.unshift('CUDA');
+    gpus = parseNvidiaSmi(nvidiaOut);
+    if (gpus.length > 0) accelerators.unshift('CUDA');
+  }
+  if (platform === 'linux') {
+    try {
+      for (const n of fs.readdirSync('/sys/class/drm').filter((x) => /^card\d+$/.test(x))) {
+        const d = `/sys/class/drm/${n}/device`;
+        const read = (f: string) => {
+          try {
+            return fs.readFileSync(`${d}/${f}`, 'utf8').trim();
+          } catch {
+            return undefined;
+          }
+        };
+        const amd = parseAmdSysfs({
+          vendor: read('vendor') ?? '',
+          vramTotal: read('mem_info_vram_total'),
+          vramUsed: read('mem_info_vram_used'),
+          busyPct: read('gpu_busy_percent'),
+          name: read('product_name'),
+        });
+        if (amd) gpus.push(amd);
+      }
+    } catch {
+      // no DRM subsystem (containers, WSL)
     }
-    const mb = Number(memMb);
-    if (Number.isFinite(mb) && mb > 0) {
-      vramGb = Number((mb / 1024).toFixed(1));
-    }
-  } else if (platform === 'darwin' && arch === 'arm64') {
-    gpuName = 'Apple Silicon Unified GPU';
-    vramGb = Number((totalRamGb * 0.72).toFixed(1));
+  }
+  if (platform === 'win32' && gpus.length === 0) {
+    const win = await tryExec('powershell', [
+      '-NoProfile',
+      '-Command',
+      'Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json',
+    ]);
+    if (win) gpus = parseWindowsVideoControllers(win);
+  }
+  if (platform === 'darwin' && arch === 'arm64') {
+    gpus.push({
+      name: 'Apple Silicon Unified GPU',
+      vendor: 'apple',
+      driver: null,
+      vramTotalGb: Number((totalRamGb * 0.72).toFixed(1)),
+      vramUsedGb: null,
+      utilPct: null,
+      tempC: null,
+      pcie: null,
+    });
     accelerators.unshift('Metal');
   }
+  if (gpus.some((g) => g.vendor === 'amd')) accelerators.unshift('ROCm');
+  const [rocm, vulkan] = await Promise.all([tryExec('rocm-smi', ['--showproductname']), tryExec('vulkaninfo', ['--summary'])]);
+  if (rocm && !accelerators.includes('ROCm')) accelerators.unshift('ROCm');
+  if (vulkan) accelerators.push('Vulkan');
+
+  const best = [...gpus].sort((a, b) => (b.vramTotalGb ?? 0) - (a.vramTotalGb ?? 0))[0];
+  const gpuName: string | null = best?.name ?? null;
+  const vramGb: number | null = best?.vramTotalGb ?? null;
 
   const [ollamaVersion, llamaVersion, gitVersion] = await Promise.all([
     tryExec('ollama', ['--version']),
@@ -107,6 +144,7 @@ export async function detectHardware(): Promise<HardwareProfile> {
     freeDiskGb,
     gpuName,
     vramGb,
+    gpus,
     accelerators,
     detectedBinaries: {
       ollama: ollamaVersion,

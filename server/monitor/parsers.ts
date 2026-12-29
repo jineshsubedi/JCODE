@@ -93,3 +93,41 @@ export function parseOllamaPs(json: unknown): RuntimeGpuUse {
   const status = vram <= 0 ? 'cpu' : vram >= size * 0.98 ? 'gpu' : 'partial';
   return { status, models: mapped };
 }
+
+export function gpuQueryArgs(): string[] {
+  return [
+    '--query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,temperature.gpu,pcie.link.gen.current,pcie.link.width.current',
+    '--format=csv,noheader,nounits',
+  ];
+}
+
+function vendorFromName(name: string): GpuSample['vendor'] {
+  if (/nvidia|geforce|quadro|rtx|gtx/i.test(name)) return 'nvidia';
+  if (/amd|radeon/i.test(name)) return 'amd';
+  if (/intel|iris|uhd|arc/i.test(name)) return 'intel';
+  if (/apple/i.test(name)) return 'apple';
+  return 'other';
+}
+
+/** Parses `Get-CimInstance Win32_VideoController | Select Name,DriverVersion | ConvertTo-Json`. VRAM is left null: AdapterRAM is capped at 4 GB and would mislead. */
+export function parseWindowsVideoControllers(json: string): GpuSample[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  const rows = Array.isArray(data) ? data : data ? [data] : [];
+  return rows
+    .filter((r): r is { Name: string; DriverVersion?: string } => typeof r?.Name === 'string' && r.Name.length > 0)
+    .map((r) => ({
+      name: r.Name,
+      vendor: vendorFromName(r.Name),
+      driver: r.DriverVersion ?? null,
+      vramTotalGb: null,
+      vramUsedGb: null,
+      utilPct: null,
+      tempC: null,
+      pcie: null,
+    }));
+}

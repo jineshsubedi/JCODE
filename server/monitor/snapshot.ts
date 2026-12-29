@@ -6,7 +6,7 @@ import type { GpuSample, MonitorSnapshot, RuntimeGpuStatus, RuntimeGpuUse } from
 import { checkRuntimeStatus } from '../runtimeProxy.ts';
 import { readLocalStore } from '../store.ts';
 import { validateRuntimeEndpoint } from '../security.ts';
-import { cpuLoadPercent, parseAmdSysfs, parseCudaVersion, parseNvidiaSmi, parseOllamaPs } from './parsers.ts';
+import { cpuLoadPercent, gpuQueryArgs, parseAmdSysfs, parseCudaVersion, parseNvidiaSmi, parseOllamaPs } from './parsers.ts';
 
 const execFileAsync = promisify(execFile);
 const GB = 1024 ** 3;
@@ -19,13 +19,6 @@ export interface SnapshotDeps {
   totalmem: () => number;
   freemem: () => number;
   runtime: () => Promise<RuntimeGpuUse & { provider: string; online: boolean }>;
-}
-
-export function gpuQueryArgs(): string[] {
-  return [
-    '--query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,temperature.gpu,pcie.link.gen.current,pcie.link.width.current',
-    '--format=csv,noheader,nounits',
-  ];
 }
 
 export function createSnapshotCollector(deps: SnapshotDeps): () => Promise<MonitorSnapshot> {

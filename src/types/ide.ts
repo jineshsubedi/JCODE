@@ -1,3 +1,5 @@
+import type { GpuSample } from '../../shared/monitor';
+
 export type ActivityId =
   | 'explorer'
   | 'search'
@@ -65,6 +67,7 @@ export interface HardwareProfile {
   freeDiskGb: number | null;
   gpuName: string | null;
   vramGb: number | null;
+  gpus: GpuSample[];
   accelerators: string[];
   detectedBinaries: {
     ollama: string | null;

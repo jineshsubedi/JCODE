@@ -511,7 +511,23 @@ export function BottomPanel() {
                   </div>
                   <div className="tabular-nums text-[11px] text-[var(--color-ink-muted)]">
                     {job.tag} · {job.downloadedGb.toFixed(1)} / {job.totalGb.toFixed(1)} GB
+                    {job.status === 'downloading' && job.speedMbPs > 0 ? ` · ${job.speedMbPs.toFixed(1)} MB/s` : ''}
                   </div>
+                  {job.status === 'downloading' && job.totalGb > 0 && (
+                    <div
+                      role="progressbar"
+                      aria-label={`${job.modelName} download progress`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.min(100, Math.round((job.downloadedGb / job.totalGb) * 100))}
+                      className="h-1 overflow-hidden rounded bg-[var(--color-elevated)]"
+                    >
+                      <div
+                        className="h-full bg-[var(--color-accent)] transition-[width]"
+                        style={{ width: `${Math.min(100, (job.downloadedGb / job.totalGb) * 100)}%` }}
+                      />
+                    </div>
+                  )}
                   {job.error && <p className="text-[11px] text-[var(--color-danger)]">{job.error}</p>}
                 </div>
               ))

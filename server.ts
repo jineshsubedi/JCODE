@@ -4,6 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { loadServerConfig } from './server/config.ts';
 import { createDefaultCollector } from './server/monitor/snapshot.ts';
+import { streamOllamaPull } from './server/pullStream.ts';
 import { createRequestGuard } from './server/auth.ts';
 import { exitWhenParentGone, reportReady } from './server/lifecycle.ts';
 import {
@@ -563,6 +564,54 @@ async function startServer() {
             ? `Could not pull via local Ollama runtime (${err.message}). Make sure Ollama is running at ${endpoint}.`
             : 'Ollama runtime unavailable.',
       });
+    }
+  });
+
+  app.post('/api/runtime/pull/stream', async (req, res) => {
+    const parsed = z
+      .object({ endpoint: z.string().optional(), model: z.string().min(1), confirmed: z.literal(true) })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Explicit user confirmation is required before downloading any model.' });
+      return;
+    }
+    const store = readLocalStore();
+    let endpoint: string;
+    try {
+      endpoint = validateRuntimeEndpoint(parsed.data.endpoint ?? store.settings.runtimeEndpoint);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid endpoint.' });
+      return;
+    }
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.flushHeaders?.();
+    const write = (evt: Record<string, unknown>) => {
+      if (!res.writableEnded) res.write(`${JSON.stringify(evt)}\n`);
+    };
+    try {
+      await streamOllamaPull({
+        endpoint,
+        model: parsed.data.model,
+        signal: controller.signal,
+        onEvent: (e) => write(e as unknown as Record<string, unknown>),
+      });
+    } catch (err) {
+      const aborted = controller.signal.aborted || (err instanceof Error && err.name === 'AbortError');
+      write({
+        kind: aborted ? 'aborted' : 'error',
+        error: aborted
+          ? 'Download cancelled.'
+          : err instanceof Error
+            ? `${err.message} (Is Ollama running at ${endpoint}?)`
+            : 'Download failed.',
+      });
+    } finally {
+      if (!res.writableEnded) res.end();
     }
   });
 

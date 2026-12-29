@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { analyzeFileDiagnostics } from '../lib/diagnostics';
 import { getLanguageFromPath } from '../lib/language';
 import { parseAiFileActions, sanitizeAiRelativePath } from '../lib/aiFileActions';
+import { createPullTracker } from '../lib/pullProgress';
 import { playCompletionChime, sendDesktopNotification } from '../lib/notifications';
 import type {
   ActivityId,
@@ -203,6 +204,9 @@ interface IdeState {
   cyclePendingDiff: (direction: -1 | 1) => void;
   applySnippetToFile: (rawPath: string, content: string) => Promise<void>;
 }
+
+/** Aborts in-flight model pulls so Cancel really stops the download. */
+const pullControllers = new Map<string, AbortController>();
 
 export const useIdeStore = create<IdeState>((set, get) => ({
   ready: false,
@@ -822,27 +826,63 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       return;
     }
 
+    const controller = new AbortController();
+    pullControllers.set(jobId, controller);
+    const tracker = createPullTracker();
+    const patchJob = (patch: Partial<DownloadJob>) =>
+      set((s) => ({ downloadJobs: s.downloadJobs.map((j) => (j.id === jobId ? { ...j, ...patch } : j)) }));
+    let lastBytes = 0;
+    let lastAt = Date.now();
+    let failure: string | null = null;
+    let finished = false;
     try {
-      await api.pullOllamaModel(model.ollamaTag, get().settings.runtimeEndpoint, true);
-      set((s) => ({
-        downloadJobs: s.downloadJobs.map((j) =>
-          j.id === jobId ? { ...j, status: 'completed', downloadedGb: j.totalGb } : j
-        ),
-      }));
+      await api.pullOllamaModelStream(
+        model.ollamaTag,
+        get().settings.runtimeEndpoint,
+        (evt) => {
+          if (evt.kind === 'progress') {
+            tracker.update({ status: evt.status ?? '', completed: evt.completed ?? null, total: evt.total ?? null });
+            const snap = tracker.snapshot();
+            const now = Date.now();
+            const bytes = snap.completedGb * 1024 ** 3;
+            const dt = now - lastAt;
+            let speed = get().downloadJobs.find((j) => j.id === jobId)?.speedMbPs ?? 0;
+            if (dt >= 800) {
+              speed = Math.max(0, (bytes - lastBytes) / 1024 ** 2 / (dt / 1000));
+              lastBytes = bytes;
+              lastAt = now;
+            }
+            patchJob({
+              downloadedGb: snap.completedGb,
+              totalGb: snap.totalGb > 0 ? snap.totalGb : quant.sizeGb,
+              speedMbPs: Number(speed.toFixed(1)),
+            });
+          } else if (evt.kind === 'done') {
+            finished = true;
+          } else if (evt.kind === 'error') {
+            failure = evt.error ?? 'Download failed.';
+          }
+        },
+        controller.signal
+      );
+    } catch (err) {
+      if (!controller.signal.aborted) failure = err instanceof Error ? err.message : 'Download failed.';
+    } finally {
+      pullControllers.delete(jobId);
+    }
+    const current = get().downloadJobs.find((j) => j.id === jobId);
+    if (current?.status === 'cancelled') return;
+    if (finished && !failure) {
+      patchJob({ status: 'completed', downloadedGb: current?.totalGb ?? quant.sizeGb, speedMbPs: 0 });
       void get().refreshRuntime();
       get().notify(`Downloaded ${model.ollamaTag} via local Ollama.`, 'success');
-    } catch (err) {
-      set((s) => ({
-        downloadJobs: s.downloadJobs.map((j) =>
-          j.id === jobId
-            ? { ...j, status: 'error', error: err instanceof Error ? err.message : 'Download failed.' }
-            : j
-        ),
-      }));
+    } else {
+      patchJob({ status: 'error', error: failure ?? 'The download ended before Ollama reported success.', speedMbPs: 0 });
     }
   },
 
   cancelDownloadJob: (id) => {
+    pullControllers.get(id)?.abort();
     set((s) => ({
       downloadJobs: s.downloadJobs.map((j) => (j.id === id ? { ...j, status: 'cancelled' } : j)),
     }));

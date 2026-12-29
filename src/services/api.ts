@@ -167,6 +167,35 @@ export const api = {
       body: JSON.stringify({ model, endpoint, confirmed }),
     }),
 
+  pullOllamaModelStream: async (
+    model: string,
+    endpoint: string,
+    onEvent: (e: { kind: string; status?: string; completed?: number | null; total?: number | null; error?: string }) => void,
+    signal?: AbortSignal
+  ): Promise<void> => {
+    const res = await fetch('/api/runtime/pull/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({ model, endpoint, confirmed: true }),
+    });
+    if (!res.ok || !res.body) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error ?? `Download request failed (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) if (line.trim()) onEvent(JSON.parse(line));
+    }
+  },
+
   chatWithLocalModel: (params: {
     model: string;
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;

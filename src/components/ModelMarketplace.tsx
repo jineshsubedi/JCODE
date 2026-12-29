@@ -9,6 +9,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
+import { CAPABILITY_HINT, modelCapability } from '../../shared/modelCapabilities';
 import { calculateHardwareFit } from '../lib/hardwareFit';
 import type { ModelCategory } from '../types/ide';
 
@@ -342,6 +343,16 @@ export function ModelMarketplace() {
                           <span className="truncate">{model.provider}</span>
                           <span className="tabular-nums whitespace-nowrap font-mono">· {model.parametersLabel}</span>
                           <span className="whitespace-nowrap">· {model.license}</span>
+                          <span
+                            title={CAPABILITY_HINT}
+                            className={`whitespace-nowrap rounded border px-1.5 text-[10px] font-medium ${
+                              modelCapability(model.ollamaTag ?? model.hfRepo) === 'agent-capable'
+                                ? 'border-[var(--color-nominal)] text-[var(--color-nominal)]'
+                                : 'border-[var(--color-border-strong)] text-[var(--color-ink-muted)]'
+                            }`}
+                          >
+                            {modelCapability(model.ollamaTag ?? model.hfRepo) === 'agent-capable' ? 'Agent-capable' : 'Chat only'}
+                          </span>
                         </div>
                       </div>
 

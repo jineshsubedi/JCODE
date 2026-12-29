@@ -15,6 +15,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
+import { CAPABILITY_HINT, modelCapability } from '../../shared/modelCapabilities';
 import { selectRelevantContext } from '../lib/contextManager';
 import { AGENT_TOOL_REGISTRY } from '../lib/agentTools';
 import { stripXmlFileBodiesForDisplay } from '../lib/aiFileActions';
@@ -418,7 +419,7 @@ export function AssistantPanel() {
               <optgroup label={`Installed (${runtimeStatus?.provider ?? 'local'})`}>
                 {installedModels.map((m) => (
                   <option key={m.name} value={m.name}>
-                    {m.name} ({m.sizeGb} GB)
+                    {m.name} ({m.sizeGb} GB) · {modelCapability(m.name) === 'agent-capable' ? 'agent-capable' : 'chat only'}
                   </option>
                 ))}
               </optgroup>
@@ -520,6 +521,16 @@ export function AssistantPanel() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {mode === 'agent' && modelCapability(selectedModel) === 'chat-only' && (
+        <div
+          role="note"
+          title={CAPABILITY_HINT}
+          className="border-b border-[var(--color-border-hairline)] bg-[var(--color-elevated)] px-3 py-1.5 text-[11px] text-[var(--color-caution)]"
+        >
+          {selectedModel} is chat-only: it may not follow multi-step file edits reliably. Pick an agent-capable model for Agent mode.
         </div>
       )}
 

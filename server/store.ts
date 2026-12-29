@@ -32,6 +32,7 @@ export interface LocalStoreData {
     aiAutoApply: boolean;
     aiNotifyDesktop: boolean;
     aiNotifySound: boolean;
+    userProfile?: { designation: string; interests: string[]; languages: string[] } | null;
   };
   registeredWorkspaces: RegisteredWorkspace[];
   lastWorkspaceId: string | null;
@@ -88,6 +89,7 @@ export const DEFAULT_STORE: LocalStoreData = {
     aiAutoApply: false,
     aiNotifyDesktop: true,
     aiNotifySound: true,
+    userProfile: null,
   },
   registeredWorkspaces: [],
   lastWorkspaceId: null,

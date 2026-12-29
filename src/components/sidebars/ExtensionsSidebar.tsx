@@ -1,52 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Globe, Database, Cpu, Copy, Check, ChevronDown, ChevronRight, Terminal } from 'lucide-react';
 import { useIdeStore } from '../../stores/useIdeStore';
+import { useExtensionsStore } from '../../stores/useExtensionsStore';
 import {
   EXTENSIONS_CATALOG,
   EXTENSION_STACKS,
   type ExtensionStack,
 } from '../../data/extensionsCatalog';
 
-const STORAGE_KEY = 'opencode.installedExtensions';
-
-function loadInitialInstalled(): Record<string, boolean> {
-  const defaults: Record<string, boolean> = {};
-  for (const item of EXTENSIONS_CATALOG) {
-    defaults[item.id] = item.defaultInstalled;
-  }
-  if (typeof window === 'undefined') return defaults;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaults;
-    const saved = JSON.parse(raw) as Record<string, boolean>;
-    return { ...defaults, ...saved };
-  } catch {
-    return defaults;
-  }
-}
-
 export function ExtensionsSidebar() {
   const openSpecialTab = useIdeStore((s) => s.openSpecialTab);
   const notify = useIdeStore((s) => s.notify);
 
-  const [installedMap, setInstalledMap] = useState<Record<string, boolean>>(loadInitialInstalled);
+  const installedMap = useExtensionsStore((s) => s.installed);
+  const setInstalled = useExtensionsStore((s) => s.setInstalled);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'installed' | 'available'>('all');
   const [stackFilter, setStackFilter] = useState<'all' | ExtensionStack>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(installedMap));
-    } catch {
-      // Ignore storage quota errors in restricted sandboxes
-    }
-  }, [installedMap]);
-
   const toggleInstall = (id: string, name: string) => {
     const next = !installedMap[id];
-    setInstalledMap((prev) => ({ ...prev, [id]: next }));
+    setInstalled(id, next);
     notify(next ? `Installed ${name}` : `Disabled ${name}`, next ? 'success' : 'info');
   };
 

@@ -1,4 +1,5 @@
 import type { GpuSample } from '../../shared/monitor';
+import type { UserProfile } from '../lib/extensionRecommendations';
 
 export type ActivityId =
   | 'explorer'
@@ -150,6 +151,7 @@ export interface IdeSettings {
   aiAutoApply?: boolean;
   aiNotifyDesktop?: boolean;
   aiNotifySound?: boolean;
+  userProfile?: UserProfile | null;
 }
 
 export interface ChatFileActionSummary {

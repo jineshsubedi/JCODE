@@ -48,6 +48,7 @@ const DEFAULT_SETTINGS: IdeSettings = {
   aiAutoApply: false,
   aiNotifyDesktop: true,
   aiNotifySound: true,
+  userProfile: null,
 };
 
 const IDLE_AI_RUN: AiRunState = {

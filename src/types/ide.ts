@@ -37,7 +37,7 @@ export interface WorkspaceEntry {
 
 export interface EditorTab {
   id: string;
-  kind: 'file' | 'marketplace' | 'runtime' | 'diff' | 'rest' | 'database' | 'system';
+  kind: 'file' | 'marketplace' | 'runtime' | 'diff' | 'rest' | 'database' | 'system' | 'languages';
   title: string;
   path?: string;
   content?: string;
@@ -55,6 +55,8 @@ export interface DiagnosticItem {
   severity: 'error' | 'warning';
   message: string;
   source: string;
+  /** Set for items reported by a language server (they replace the offline analyzer's for that file). */
+  origin?: 'lsp';
 }
 
 export interface HardwareProfile {

@@ -5,6 +5,9 @@ import type { AddressInfo } from 'node:net';
 import { registerLspRoutes } from './routes.ts';
 import { LSP_SERVERS } from './servers.ts';
 
+const servers: Array<() => void> = [];
+test.afterEach(() => { servers.splice(0).forEach((stop) => stop()); });
+
 async function start(over: Partial<Parameters<typeof registerLspRoutes>[1]> = {}) {
   const app = express();
   app.use(express.json());
@@ -21,7 +24,9 @@ async function start(over: Partial<Parameters<typeof registerLspRoutes>[1]> = {}
   });
   const server = await new Promise<import('node:http').Server>((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { base, installed, stop: () => server.close() };
+  const stop = () => server.close();
+  servers.push(stop);
+  return { base, installed, stop };
 }
 const post = (base: string, p: string, body: unknown) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -35,6 +40,8 @@ test('lists every server with status, source, installability and the workspace r
   const py = r.servers.find((x: any) => x.id === 'python');
   assert.deepEqual({ status: py.status, source: py.source, installable: py.installable }, { status: 'not-installed', source: null, installable: true });
   assert.ok(py.hint.length > 0);
+  assert.deepEqual(py.packages, [{ name: 'pyright', version: '1.1.414' }]);
+  assert.deepEqual(go.packages, []);
   s.stop();
 });
 

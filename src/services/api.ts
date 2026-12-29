@@ -132,6 +132,25 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
+  getLspServers: (workspace: string) =>
+    requestJson<{
+      rootUri: string;
+      servers: Array<{
+        id: string;
+        name: string;
+        languages: string[];
+        status: 'ready' | 'not-installed';
+        source: 'app' | 'path' | null;
+        installable: boolean;
+        packages: Array<{ name: string; version: string }>;
+        hint: string;
+        installing: boolean;
+      }>;
+    }>(`/api/lsp/servers?workspace=${encodeURIComponent(workspace)}`),
+
+  installLspServer: (id: string, confirmed: true) =>
+    requestJson<{ ok: boolean }>('/api/lsp/install', { method: 'POST', body: JSON.stringify({ id, confirmed }) }),
+
   listConversations: () =>
     requestJson<{ conversations: ConversationSummary[]; lastConversationId: string | null }>('/api/conversations'),
 

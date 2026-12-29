@@ -67,3 +67,16 @@ test('hover/doc markup in every LSP shape becomes markdown text', () => {
   assert.equal(markupToString(null), '');
   assert.equal(markupToString(undefined), '');
 });
+
+import { lspWsUrl, monacoLanguageFor } from './convert';
+
+test('socket URL targets the right server and workspace; ws/wss follows the page protocol', () => {
+  assert.equal(lspWsUrl({ protocol: 'http:', host: '127.0.0.1:3000' }, 'my ws', 'python'), 'ws://127.0.0.1:3000/api/lsp/ws?workspace=my%20ws&server=python');
+  assert.ok(lspWsUrl({ protocol: 'https:', host: 'h' }, 'w', 'go').startsWith('wss://h/'));
+});
+
+test('LSP language ids fold back to the Monaco ids the editor uses', () => {
+  assert.equal(monacoLanguageFor('typescriptreact'), 'typescript');
+  assert.equal(monacoLanguageFor('javascriptreact'), 'javascript');
+  assert.equal(monacoLanguageFor('python'), 'python');
+});

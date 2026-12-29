@@ -55,6 +55,7 @@ export function registerLspRoutes(app: Express, deps: LspRouteDeps): void {
           status: found ? 'ready' : 'not-installed',
           source: found?.source ?? null,
           installable: Boolean(def.packages?.length),
+          packages: (def.packages ?? []).map((p) => ({ name: p.name, version: p.version })),
           hint: def.hint,
           installing: installing.has(def.id),
         };

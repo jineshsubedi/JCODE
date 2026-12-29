@@ -15,9 +15,11 @@ import {
   Search,
   Wand2,
   MonitorCog,
+  Braces,
 } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
 import { SystemHomeView } from './SystemHomeView';
+import { LanguageServersView } from './LanguageServersView';
 import { ModelMarketplace } from './ModelMarketplace';
 import { RuntimeManagerView } from './RuntimeManagerView';
 import { ApiClientView } from './ApiClientView';
@@ -230,6 +232,7 @@ export function EditorPane() {
 
   const tabIcon = (kind: string) => {
     if (kind === 'system') return <MonitorCog className="h-3.5 w-3.5 text-[var(--color-nominal)]" />;
+    if (kind === 'languages') return <Braces className="h-3.5 w-3.5 text-[var(--color-accent)]" />;
     if (kind === 'marketplace') return <Cpu className="h-3.5 w-3.5 text-[var(--color-accent)]" />;
     if (kind === 'runtime') return <Cpu className="h-3.5 w-3.5 text-[var(--color-nominal)]" />;
     if (kind === 'rest') return <Globe className="h-3.5 w-3.5 text-[var(--color-accent)]" />;
@@ -436,6 +439,8 @@ export function EditorPane() {
           </div>
         ) : activeTab.kind === 'system' ? (
           <SystemHomeView />
+        ) : activeTab.kind === 'languages' ? (
+          <LanguageServersView />
         ) : activeTab.kind === 'marketplace' ? (
           <ModelMarketplace />
         ) : activeTab.kind === 'runtime' ? (

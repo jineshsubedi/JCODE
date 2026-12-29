@@ -3,6 +3,8 @@ import { api } from '../services/api';
 import { analyzeFileDiagnostics } from '../lib/diagnostics';
 import { getLanguageFromPath } from '../lib/language';
 import { parseAiFileActions, sanitizeAiRelativePath } from '../lib/aiFileActions';
+import { mergeFileDiagnostics, replaceLspItems } from '../lib/diagnosticsMerge';
+import { isLspActiveFor, lspDidSave } from '../lib/lsp/manager';
 import { createPullTracker } from '../lib/pullProgress';
 import { playCompletionChime, sendDesktopNotification } from '../lib/notifications';
 import type {
@@ -172,7 +174,7 @@ interface IdeState {
   createSampleProject: () => Promise<void>;
   createWorkspace: (name: string, template: 'typescript' | 'python' | 'empty') => Promise<void>;
   openFile: (filePath: string) => Promise<void>;
-  openSpecialTab: (kind: 'marketplace' | 'runtime' | 'rest' | 'database' | 'system', title: string) => void;
+  openSpecialTab: (kind: 'marketplace' | 'runtime' | 'rest' | 'database' | 'system' | 'languages', title: string) => void;
   openDiffTab: (title: string, original: string, modified: string, filePath?: string) => void;
   closeTab: (id: string) => void;
   closeOtherTabs: (id: string) => void;
@@ -180,6 +182,7 @@ interface IdeState {
   setActiveTab: (id: string) => void;
   updateTabContent: (id: string, content: string) => void;
   saveActiveFile: () => Promise<void>;
+  setLspProblems: (path: string, items: DiagnosticItem[]) => void;
   createEntry: (relPath: string, type: 'file' | 'folder') => Promise<void>;
   renameEntry: (oldPath: string, newPath: string) => Promise<void>;
   deleteEntry: (relPath: string) => Promise<void>;
@@ -569,7 +572,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         tabs: [...s.tabs, tab],
         activeTabId: id,
         recentFiles: [filePath, ...s.recentFiles.filter((p) => p !== filePath)].slice(0, 20),
-        diagnostics: [...s.diagnostics.filter((d) => d.path !== filePath), ...fileDiagnostics],
+        diagnostics: mergeFileDiagnostics(s.diagnostics, filePath, fileDiagnostics, isLspActiveFor(filePath)),
       }));
     } catch (err) {
       get().notify(err instanceof Error ? err.message : 'Unable to open file.', 'error');
@@ -647,11 +650,13 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       return {
         tabs: nextTabs,
         diagnostics: target.path
-          ? [...s.diagnostics.filter((d) => d.path !== target.path), ...fileDiagnostics]
+          ? mergeFileDiagnostics(s.diagnostics, target.path, fileDiagnostics, isLspActiveFor(target.path))
           : s.diagnostics,
       };
     });
   },
+
+  setLspProblems: (path, items) => set((s) => ({ diagnostics: replaceLspItems(s.diagnostics, path, items) })),
 
   saveActiveFile: async () => {
     const s = get();
@@ -664,6 +669,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           t.id === tab.id ? { ...t, savedContent: tab.content, dirty: false } : t
         ),
       }));
+      lspDidSave(tab.path);
       get().logOutput(`Saved ${tab.path}`);
       get().notify(`Saved ${tab.path}`, 'success');
       void get().refreshGit();

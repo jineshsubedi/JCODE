@@ -72,3 +72,11 @@ export function markupToString(v: Markup | Markup[]): string {
   if ('language' in v) return `\`\`\`${v.language}\n${v.value}\n\`\`\``;
   return v.value;
 }
+
+export function lspWsUrl(loc: { protocol: string; host: string }, workspace: string, serverId: string): string {
+  const scheme = loc.protocol === 'https:' ? 'wss' : 'ws';
+  return `${scheme}://${loc.host}/api/lsp/ws?workspace=${encodeURIComponent(workspace)}&server=${encodeURIComponent(serverId)}`;
+}
+
+export const monacoLanguageFor = (lspId: string): string =>
+  lspId === 'typescriptreact' ? 'typescript' : lspId === 'javascriptreact' ? 'javascript' : lspId;

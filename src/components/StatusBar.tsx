@@ -1,6 +1,8 @@
 import { GitBranch, AlertCircle, AlertTriangle, Cpu } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
 import { getFileDisplayLabel } from '../lib/language';
+import { useLspStore } from '../lib/lsp/useLspStore';
+import { lspLanguageId, monacoLanguageFor } from '../lib/lsp/convert';
 
 export function StatusBar() {
   const gitStatus = useIdeStore((s) => s.gitStatus);
@@ -12,6 +14,14 @@ export function StatusBar() {
   const setBottomTab = useIdeStore((s) => s.setBottomTab);
   const openSpecialTab = useIdeStore((s) => s.openSpecialTab);
   const setActivity = useIdeStore((s) => s.setActivity);
+
+  const lspServers = useLspStore((s) => s.servers);
+  const lspSessions = useLspStore((s) => s.sessions);
+  const lspServer =
+    activeTab?.kind === 'file' && activeTab.path
+      ? lspServers.find((x) => x.languages.includes(monacoLanguageFor(lspLanguageId(activeTab.path as string))))
+      : undefined;
+  const lspState = lspServer ? lspSessions[lspServer.id]?.state : undefined;
 
   const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
   const warningCount = diagnostics.filter((d) => d.severity === 'warning').length;
@@ -56,6 +66,23 @@ export function StatusBar() {
               : `${runtimeStatus?.provider ?? 'ollama'} offline`}
           </span>
         </button>
+        {lspServer && (
+          <button
+            type="button"
+            onClick={() => openSpecialTab('languages', 'Language Servers')}
+            title={`${lspServer.name} language server`}
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap hover:text-[var(--color-ink-primary)]"
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                lspState === 'ready' ? 'bg-[var(--color-nominal)]' : lspState === 'error' ? 'bg-[var(--color-caution)]' : 'bg-[var(--color-ink-muted)]'
+              }`}
+            />
+            <span>
+              {lspState === 'ready' ? 'Code intelligence' : lspState === 'starting' ? 'Starting…' : lspServer.status === 'not-installed' ? 'Add code intelligence' : lspState === 'error' ? 'Language server stopped' : 'Code intelligence'}
+            </span>
+          </button>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-3">

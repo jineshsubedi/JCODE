@@ -21,6 +21,7 @@ export function StatusBar() {
     activeTab?.kind === 'file' && activeTab.path
       ? lspServers.find((x) => x.languages.includes(monacoLanguageFor(lspLanguageId(activeTab.path as string))))
       : undefined;
+  const needsReload = useLspStore((s) => s.needsReload);
   const lspState = lspServer ? lspSessions[lspServer.id]?.state : undefined;
 
   const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
@@ -79,7 +80,7 @@ export function StatusBar() {
               }`}
             />
             <span>
-              {lspState === 'ready' ? 'Code intelligence' : lspState === 'starting' ? 'Starting…' : lspServer.status === 'not-installed' ? 'Add code intelligence' : lspState === 'error' ? 'Language server stopped' : 'Code intelligence'}
+              {needsReload && lspServer?.id === 'typescript' ? 'Reload to enable code intelligence' : lspState === 'ready' ? 'Code intelligence' : lspState === 'starting' ? 'Starting…' : lspServer.status === 'not-installed' ? 'Add code intelligence' : lspState === 'error' ? 'Language server stopped' : 'Code intelligence'}
             </span>
           </button>
         )}

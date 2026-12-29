@@ -222,7 +222,6 @@ function ensureForModel(model: monaco.editor.ITextModel): void {
   const server = serverFor(monacoLanguageFor(lspLanguageId(ids.rel)));
   if (!server) return;
   if (server.id === 'typescript') {
-    noteTsModel(model);
     const gate = canStartTsSession({ muted: tsMuted, setupUnmuted: tsSetupUnmuted });
     if (gate.needsReload) {
       store().setNeedsReload(true);
@@ -394,6 +393,7 @@ export function initLsp(d: LspDeps): void {
   registerProviders();
 
   const track = (model: monaco.editor.ITextModel) => {
+    noteTsModel(model); // every TS/JS model counts, whether or not a server exists yet
     ensureForModel(model);
     model.onDidChangeContent(() => {
       const ctx = sessionFor(model);
@@ -429,9 +429,16 @@ export async function stopAllLsp(): Promise<void> {
   for (const id of Object.keys(store().sessions)) store().setSession(id, null);
 }
 
+/** The built-in service already set up unmuted and a TS server is now installed: only a reload can switch over. */
+function checkTsReload(): void {
+  const ready = store().servers.some((x) => x.id === 'typescript' && x.status === 'ready');
+  if (ready && tsSetupUnmuted && !tsMuted) store().setNeedsReload(true);
+}
+
 export async function refreshAfterInstall(): Promise<void> {
   const ws = deps?.getWorkspace();
   if (ws) await store().refresh(ws);
+  checkTsReload();
   for (const model of monaco.editor.getModels()) ensureForModel(model);
 }
 

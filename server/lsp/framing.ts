@@ -12,7 +12,7 @@ export interface FrameParserOptions {
 
 export function createFrameParser(onMessage: (msg: unknown) => void, opts: FrameParserOptions = {}) {
   const maxBytes = opts.maxBytes ?? 32 * 1024 * 1024;
-  let buffer = Buffer.alloc(0);
+  let buffer: Buffer = Buffer.alloc(0);
   let expected: number | null = null;
   let broken = false;
 

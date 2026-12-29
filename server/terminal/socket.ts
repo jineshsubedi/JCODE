@@ -1,8 +1,6 @@
-import crypto from 'node:crypto';
 import type http from 'node:http';
-import type { Duplex } from 'node:stream';
 import { WebSocketServer, type RawData } from 'ws';
-import { TOKEN_HEADER } from '../auth.ts';
+import { checkHandshake, rejectUpgrade } from '../wsGuard.ts';
 import { createTerminalManager, type TerminalManager } from './sessions.ts';
 
 export const TERMINAL_WS_PATH = '/api/terminal/ws';
@@ -13,26 +11,6 @@ export interface TerminalSocketOptions {
   resolveCwd: (workspaceId: string) => string;
   env: NodeJS.ProcessEnv;
   manager?: TerminalManager;
-}
-
-function reject(socket: Duplex, status: number, message: string): void {
-  const body = JSON.stringify({ error: message });
-  socket.end(
-    `HTTP/1.1 ${status} ${http_STATUS[status] ?? 'Error'}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`
-  );
-}
-const http_STATUS: Record<number, string> = {
-  400: 'Bad Request',
-  401: 'Unauthorized',
-  403: 'Forbidden',
-  503: 'Service Unavailable',
-};
-
-function tokenOk(expected: string, given: unknown): boolean {
-  if (typeof given !== 'string') return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(given);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 /**
@@ -49,23 +27,10 @@ export function attachTerminalSocket(server: http.Server, opts: TerminalSocketOp
     if (url.pathname !== TERMINAL_WS_PATH) return;
     socket.on('error', () => undefined);
 
-    const port = opts.port();
-    const host = String(req.headers.host ?? '').toLowerCase();
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
-      reject(socket, 403, 'Forbidden host.');
+    const verdict = checkHandshake(req, { token: opts.token, port: opts.port() });
+    if (!verdict.ok) {
+      rejectUpgrade(socket, verdict.status, verdict.message);
       return;
-    }
-    const origin = req.headers.origin;
-    if (origin !== undefined && origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) {
-      reject(socket, 403, 'Forbidden origin.');
-      return;
-    }
-    if (opts.token !== null) {
-      const given = req.headers[TOKEN_HEADER]; // header only: URLs get logged
-      if (!tokenOk(opts.token, given)) {
-        reject(socket, 401, 'Missing or invalid token.');
-        return;
-      }
     }
     const workspace = url.searchParams.get('workspace');
     let cwd: string;
@@ -73,7 +38,7 @@ export function attachTerminalSocket(server: http.Server, opts: TerminalSocketOp
       if (!workspace) throw new Error('No workspace is open.');
       cwd = opts.resolveCwd(workspace);
     } catch (err) {
-      reject(socket, 400, err instanceof Error ? err.message : 'Invalid workspace.');
+      rejectUpgrade(socket, 400, err instanceof Error ? err.message : 'Invalid workspace.');
       return;
     }
     const cols = Number(url.searchParams.get('cols'));
@@ -111,7 +76,7 @@ export function attachTerminalSocket(server: http.Server, opts: TerminalSocketOp
       })
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : 'Terminal unavailable.';
-        reject(socket, 503, message);
+        rejectUpgrade(socket, 503, message);
       });
   });
 }

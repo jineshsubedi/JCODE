@@ -13,11 +13,14 @@ import {
 } from './server/conversations.ts';
 import { streamOllamaPull } from './server/pullStream.ts';
 import { createRequestGuard } from './server/auth.ts';
+import { attachLspSocket } from './server/lsp/socket.ts';
+import { registerLspRoutes } from './server/lsp/routes.ts';
 import { attachTerminalSocket } from './server/terminal/socket.ts';
 import { createTerminalManager } from './server/terminal/sessions.ts';
 import { sanitizedChildEnv } from './server/childEnv.ts';
 import { exitWhenParentGone, reportReady } from './server/lifecycle.ts';
 import {
+  DATA_ROOT,
   WORKSPACES_ROOT,
   resolveInsideWorkspace,
   resolveWorkspaceRoot,
@@ -886,6 +889,8 @@ async function startServer() {
     }
   });
 
+  registerLspRoutes(app, { dataDir: DATA_ROOT, resolveCwd: resolveWorkspaceRoot });
+
   // --- Built-in REST API Client proxy (SSRF-safe) ---
   app.post('/api/rest/send', async (req, res) => {
     const parsed = z
@@ -950,6 +955,13 @@ async function startServer() {
     resolveCwd: resolveWorkspaceRoot,
     env: sanitizedChildEnv(process.env),
     manager: terminals,
+  });
+  attachLspSocket(httpServer, {
+    token: config.token,
+    port: () => boundPort,
+    resolveCwd: resolveWorkspaceRoot,
+    dataDir: DATA_ROOT,
+    env: process.env,
   });
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {

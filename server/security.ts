@@ -1,9 +1,12 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import { loadServerConfig } from './config.ts';
 
-export const WORKSPACES_ROOT = path.resolve(process.cwd(), 'workspaces');
-export const DATA_ROOT = path.resolve(process.cwd(), '.opencode');
+const serverConfig = loadServerConfig(process.env, process.cwd());
+
+export const WORKSPACES_ROOT = serverConfig.workspacesRoot;
+export const DATA_ROOT = serverConfig.dataDir;
 
 const BLOCKED_ROOT_DIRS = new Set([
   '/',

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
+import { loadServerConfig } from './server/config.ts';
 import {
   WORKSPACES_ROOT,
   resolveInsideWorkspace,
@@ -149,6 +150,7 @@ function searchWorkspaceFiles(
 }
 
 async function startServer() {
+  const config = loadServerConfig(process.env, process.cwd());
   const defaultWorkspace = '';
   const app = express();
   app.use(express.json({ limit: '2mb' }));
@@ -795,7 +797,7 @@ async function startServer() {
     }
   });
 
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction = config.isProduction;
   if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -803,16 +805,17 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
+    const distDir = config.staticDir;
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
-  const port = Number(process.env.PORT ?? 3000);
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`OpenCode Studio server listening on http://localhost:${port}`);
+  const httpServer = app.listen(config.port, config.host, () => {
+    const addr = httpServer.address();
+    const boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
+    console.log(`OpenCode Studio server listening on http://${config.host}:${boundPort}`);
   });
 }
 

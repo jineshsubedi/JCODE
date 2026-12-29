@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { loadServerConfig } from './server/config.ts';
+import { createDefaultCollector } from './server/monitor/snapshot.ts';
 import { createRequestGuard } from './server/auth.ts';
 import { exitWhenParentGone, reportReady } from './server/lifecycle.ts';
 import {
@@ -410,6 +411,15 @@ async function startServer() {
   });
 
   // --- Hardware & Local Store ---
+  const collectMonitor = createDefaultCollector();
+  app.get('/api/system/monitor', async (_req, res) => {
+    try {
+      res.json(await collectMonitor());
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Monitor failed.' });
+    }
+  });
+
   app.get('/api/system/hardware', async (_req, res) => {
     try {
       const hardware = await detectHardware();

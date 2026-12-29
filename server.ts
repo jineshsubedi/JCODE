@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import { loadServerConfig } from './server/config.ts';
+import { createRequestGuard } from './server/auth.ts';
 import {
   WORKSPACES_ROOT,
   resolveInsideWorkspace,
@@ -153,6 +154,8 @@ async function startServer() {
   const config = loadServerConfig(process.env, process.cwd());
   const defaultWorkspace = '';
   const app = express();
+  let boundPort = config.port;
+  app.use(createRequestGuard({ token: config.token, port: () => boundPort }));
   app.use(express.json({ limit: '2mb' }));
 
   // --- Workspaces ---
@@ -814,7 +817,7 @@ async function startServer() {
 
   const httpServer = app.listen(config.port, config.host, () => {
     const addr = httpServer.address();
-    const boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
+    boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
     console.log(`OpenCode Studio server listening on http://${config.host}:${boundPort}`);
   });
 }

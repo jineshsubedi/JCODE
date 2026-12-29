@@ -167,7 +167,7 @@ interface IdeState {
   createSampleProject: () => Promise<void>;
   createWorkspace: (name: string, template: 'typescript' | 'python' | 'empty') => Promise<void>;
   openFile: (filePath: string) => Promise<void>;
-  openSpecialTab: (kind: 'marketplace' | 'runtime' | 'rest' | 'database', title: string) => void;
+  openSpecialTab: (kind: 'marketplace' | 'runtime' | 'rest' | 'database' | 'system', title: string) => void;
   openDiffTab: (title: string, original: string, modified: string, filePath?: string) => void;
   closeTab: (id: string) => void;
   closeOtherTabs: (id: string) => void;
@@ -334,6 +334,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       void get().refreshRuntime();
       if (activeWs) void get().refreshGit();
       void get().discoverModels('');
+      // Landing view: what this machine can run and which models fit it
+      get().openSpecialTab('system', 'System & Models');
     } catch (err) {
       set({ ready: true });
       get().notify(err instanceof Error ? err.message : 'Failed to initialize workspace.', 'error');

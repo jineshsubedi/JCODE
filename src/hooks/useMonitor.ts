@@ -17,7 +17,7 @@ export function useMonitor(active: boolean): {
     if (!active) return;
     let cancelled = false;
     const tick = async () => {
-      if (inFlight.current) return;
+      if (inFlight.current || document.hidden) return;
       inFlight.current = true;
       try {
         const snap = await api.getMonitor();

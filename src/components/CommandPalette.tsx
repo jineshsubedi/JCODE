@@ -31,6 +31,7 @@ export function CommandPalette() {
     { label: 'File: Close All Tabs', run: closeAllTabs },
     { label: 'Editor: Find in File (Ctrl+F)', run: () => requestEditorAction('find') },
     { label: 'Editor: Format Document (Shift+Alt+F)', run: () => requestEditorAction('format') },
+    { label: 'System: Hardware, Live Monitor and Models That Fit', run: () => openSpecialTab('system', 'System & Models') },
     { label: 'Model Marketplace: Browse Open-Weight Models', run: () => openSpecialTab('marketplace', 'Model Marketplace') },
     { label: 'Local AI: Open Runtime Manager', run: () => openSpecialTab('runtime', 'Runtime Manager') },
     { label: 'View: Toggle Split Editor', run: toggleSplitEditor },

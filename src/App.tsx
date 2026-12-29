@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { PanelLeft, PanelBottom, MessageSquareCode, Search, Cpu, FolderInput } from 'lucide-react';
+import { PanelLeft, PanelBottom, MessageSquareCode, Search, Cpu, FolderInput, MonitorCog } from 'lucide-react';
 import { useIdeStore } from './stores/useIdeStore';
 import { ActivityBar } from './components/ActivityBar';
 import { Sidebar } from './components/Sidebar';
@@ -83,6 +83,16 @@ export default function App() {
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            title="System and Models"
+            aria-label="Open System and Models"
+            onClick={() => openSpecialTab('system', 'System & Models')}
+            className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[11px] font-medium text-[var(--color-ink-secondary)] hover:bg-[var(--color-hover)] hover:text-[var(--color-ink-primary)]"
+          >
+            <MonitorCog className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">System</span>
+          </button>
           <button
             type="button"
             title="Model Marketplace"

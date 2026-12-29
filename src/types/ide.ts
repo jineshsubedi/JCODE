@@ -36,7 +36,7 @@ export interface WorkspaceEntry {
 
 export interface EditorTab {
   id: string;
-  kind: 'file' | 'marketplace' | 'runtime' | 'diff' | 'rest' | 'database';
+  kind: 'file' | 'marketplace' | 'runtime' | 'diff' | 'rest' | 'database' | 'system';
   title: string;
   path?: string;
   content?: string;

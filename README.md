@@ -10,6 +10,7 @@ OpenCode Studio combines a Monaco-powered code editor with local open-weight mod
 
 - **VS Code-style workbench**: Activity Bar, Explorer with real filesystem CRUD and drag-and-drop, multi-tab Monaco Editor, Split Editor, Diff Editor, Markdown Preview, Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`), and light/dark themes.
 - **Model Marketplace**: Dynamically queries Hugging Face Hub for GGUF coding models (`Qwen Coder`, `DeepSeek Coder`, `StarCoder2`, `CodeGemma`, `IBM Granite Code`, `Gemma`, `Llama`, embeddings) with honest offline fallback.
+- **First-run profile**: the setup wizard asks your role, interests, languages and theme, then recommends matching extensions you can tick and enable.
 - **System & Models home**: a landing tab with CPU, RAM, GPU, driver and CUDA/ROCm/Vulkan details, a live CPU/RAM/GPU/VRAM monitor, whether the AI runtime is actually using the GPU, and the models that fit your machine.
 - **Hardware-aware fit checks**: Reads real OS, CPU, RAM, disk, and GPU/VRAM info and estimates memory usage across weights, quantization, KV cache, and runtime overhead before you confirm any download.
 - **Local AI runtimes**: Connect **Ollama**, **llama.cpp**, or any local **OpenAI-compatible** server (LM Studio, vLLM) on your own hardware.

@@ -18,174 +18,50 @@ OpenCode Studio combines a Monaco-powered code editor with local open-weight mod
 
 ---
 
-## Prerequisites
+## Download and Install
 
-- **Node.js** `20.x` or `22.x` (LTS recommended) and **npm**
-- **Git** (optional, required for Source Control features)
-- **Local AI runtime** (optional—the IDE remains fully usable offline without AI):
-  - [Ollama](https://ollama.com) (recommended)
-  - [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server` / `llama-cli`)
-  - [LM Studio](https://lmstudio.ai) or any local OpenAI-compatible server
+Installers are built by CI for every release (see the **Releases** page of the repository).
 
----
+| Platform | File | How to install |
+| --- | --- | --- |
+| **Windows 10 / 11** | `OpenCode Studio Setup x.y.z.exe` | Double-click and follow the installer (you can choose the install folder). |
+| **Linux (any distro)** | `OpenCode Studio-x.y.z.AppImage` | `chmod +x "OpenCode Studio-x.y.z.AppImage"` then run it. |
+| **Debian / Ubuntu** | `opencode-studio_x.y.z_amd64.deb` | `sudo apt install ./opencode-studio_x.y.z_amd64.deb` |
 
-## Installation
+No Node.js, npm or API key is needed to run the installed app. The app starts a private backend on a random localhost port and protects it with a per-launch secret token, so nothing on your network can reach it.
 
-### Linux (Ubuntu / Debian / Fedora / Arch)
+### Install a local AI runtime (for the AI features)
 
-1. **Install system prerequisites:**
+OpenCode Studio runs models on your own machine. Install [Ollama](https://ollama.com):
 
-   ```bash
-   # Ubuntu / Debian
-   sudo apt update && sudo apt install -y git curl build-essential
+```bash
+# Linux
+curl -fsSL https://ollama.com/install.sh | sh
+```
 
-   # Fedora
-   sudo dnf install -y git curl gcc-c++ make
+```powershell
+# Windows
+winget install --id Ollama.Ollama -e
+```
 
-   # Arch Linux
-   sudo pacman -S --needed git curl base-devel
-   ```
-
-2. **Install Node.js 22 (via [nvm](https://github.com/nvm-sh/nvm)):**
-
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-   source ~/.bashrc
-   nvm install 22
-   node -v
-   ```
-
-3. **Clone and install OpenCode Studio:**
-
-   ```bash
-   git clone <your-repo-url> opencode-studio
-   cd opencode-studio
-   npm install
-   ```
-
-4. **Install Ollama (optional, for local AI coding):**
-
-   ```bash
-   curl -fsSL https://ollama.com/install.sh | sh
-   ollama serve &
-   ollama pull qwen2.5-coder:7b
-   ```
-
-   *(On machines with 8 GB RAM or less, prefer `ollama pull qwen2.5-coder:1.5b` or `ollama pull starcoder2:3b`.)*
-
-5. **Run OpenCode Studio:**
-
-   ```bash
-   npm run dev
-   ```
-
-   Open `http://localhost:3000` in your browser.
+Then pick a model that fits your hardware from the in-app **Model Marketplace** (for example `qwen2.5-coder:1.5b` on 8 GB RAM or less). [llama.cpp](https://github.com/ggml-org/llama.cpp) and any local OpenAI-compatible server (LM Studio, vLLM) also work.
 
 ---
 
-### Windows (Windows 10 / 11)
+## Build from Source
 
-1. **Install Node.js 22 LTS and Git:**
-   - Download Node.js 22 LTS from [nodejs.org](https://nodejs.org) (or use `winget`):
+Requires **Node.js 22 LTS**, npm and Git.
 
-   ```powershell
-   winget install --id OpenJS.NodeJS.LTS -e
-   winget install --id Git.Git -e
-   ```
+```bash
+git clone <your-repo-url> opencode-studio
+cd opencode-studio
+npm ci
+npm run dev          # development server at http://127.0.0.1:3000
+npm run dist:linux   # builds .AppImage and .deb into release/
+npm run dist:win     # builds the Windows installer (run this on Windows)
+```
 
-   Restart PowerShell after installation and verify:
-
-   ```powershell
-   node -v
-   git --version
-   ```
-
-2. **Clone and install OpenCode Studio:**
-
-   ```powershell
-   git clone <your-repo-url> opencode-studio
-   cd opencode-studio
-   npm install
-   ```
-
-3. **Install Ollama for Windows (optional, for local AI coding):**
-
-   ```powershell
-   winget install --id Ollama.Ollama -e
-   ollama pull qwen2.5-coder:7b
-   ```
-
-   NVIDIA GPUs (CUDA) are detected automatically when drivers are installed.
-
-4. **Run OpenCode Studio:**
-
-   ```powershell
-   npm run dev
-   ```
-
-   Open `http://localhost:3000` in your browser.
-
----
-
-### macOS (Apple Silicon & Intel)
-
-1. **Install Homebrew, Node.js 22, and Git:**
-
-   ```bash
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-   brew install node@22 git
-   brew link --overwrite node@22
-   node -v
-   ```
-
-2. **Clone and install OpenCode Studio:**
-
-   ```bash
-   git clone <your-repo-url> opencode-studio
-   cd opencode-studio
-   npm install
-   ```
-
-3. **Install Ollama for macOS (optional, uses Metal acceleration on Apple Silicon):**
-
-   ```bash
-   brew install --cask ollama
-   open -a Ollama
-   ollama pull qwen2.5-coder:7b
-   ```
-
-4. **Run OpenCode Studio:**
-
-   ```bash
-   npm run dev
-   ```
-
-   Open `http://localhost:3000` in your browser.
-
----
-
-## Packaging as a Desktop App (Electron)
-
-OpenCode Studio includes a hardened Electron shell under `electron/` (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`).
-
-1. Build the production frontend bundle:
-
-   ```bash
-   npm run build
-   ```
-
-2. Install Electron packaging tools locally:
-
-   ```bash
-   npm install -D electron electron-builder
-   ```
-
-3. Compile `electron/main.ts` and `electron/preload.ts` into `dist-electron/`, then run `electron-builder` to produce native installers:
-   - **Linux**: `.AppImage` and `.deb`
-   - **Windows**: `.exe` (NSIS installer)
-   - **macOS**: `.dmg` (Apple Silicon & Intel)
-
-See [`electron/README.md`](./electron/README.md) for the **complete Linux Electron installation, configuration, `.AppImage`/`.deb`/`.rpm` packaging, `.desktop` launcher, and troubleshooting guide**.
+See [`electron/README.md`](./electron/README.md) for how the desktop shell and the private backend fit together.
 
 ---
 
@@ -269,15 +145,19 @@ npm run build
 # Type-check codebase
 npm run lint
 
-# Run pure logic unit tests
-npx --yes tsx --test src/lib/hardwareFit.test.ts src/lib/contextManager.test.ts src/lib/diagnostics.test.ts
+# Run all unit tests
+npm test
+
+# Bundle the backend and check it starts and enforces its token
+npm run build && npm run build:server && npm run smoke:server
 ```
 
 ---
 
 ## Privacy & Security Architecture
 
-- **No telemetry** and no mandatory accounts or cloud connections.
+- **No telemetry** and no mandatory accounts, cloud connections or API keys.
+- **Localhost only**: the backend binds `127.0.0.1`, rejects foreign `Host` headers and, in the installed app, requires a per-launch secret token.
 - **Local persistence** is stored in `.opencode/store.json` (settings, chat history, agent logs).
 - **Strict path confinement** validates every filesystem and Git path against the active workspace root, blocking traversal and symlink escapes.
 - **No shell injection**: backend Git and terminal services execute binaries via `execFile` without invoking a shell.
@@ -289,5 +169,6 @@ npx --yes tsx --test src/lib/hardwareFit.test.ts src/lib/contextManager.test.ts 
 
 - **Ollama shows offline**: Make sure `ollama serve` is running locally and reachable at `http://127.0.0.1:11434`. Click **Check Runtime** in Runtime Manager.
 - **Model exceeds memory**: Pick a smaller parameter size or quantization (`Q4_K_M`), or reduce the context window in Runtime Manager.
-- **Terminal rejects a command**: The web sandbox disables shell operators (`;`, `|`, `&&`, `` ` ``, `$()`) and restricts binaries to the safe allowlist. Run one command at a time or use the Electron desktop build for full local shell access.
-- **Port 3000 already in use**: Stop the conflicting process or start with `PORT=3001 npm run dev`.
+- **Terminal rejects a command**: The web sandbox disables shell operators (`;`, `|`, `&&`, `` ` ``, `$()`) and restricts binaries to the safe allowlist. Run one command at a time.
+- **Port 3000 already in use (source builds)**: Start with `PORT=3001 npm run dev`. The installed app picks a free port automatically.
+- **"OpenCode Studio could not start"**: The local backend failed to launch. Reinstall, and check that no security software blocks the app from listening on `127.0.0.1`.

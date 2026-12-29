@@ -26,13 +26,17 @@ export interface LspSocketOptions {
 type JsonObject = Record<string, unknown>;
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Whatever the browser sends as `initialize`, the server's root is the workspace the user opened. */
-function forceRoot(msg: JsonObject, cwd: string): void {
+/** Whatever the browser sends as `initialize`, the root is the workspace the user opened and the app's own options win. */
+function forceInitialize(msg: JsonObject, cwd: string, serverOptions?: Record<string, unknown>): void {
   if (msg.method !== 'initialize' || !isObject(msg.params)) return;
   const uri = pathToFileURL(cwd).href;
   msg.params.rootUri = uri;
   msg.params.rootPath = cwd;
   msg.params.workspaceFolders = [{ uri, name: cwd.split(/[\\/]/).filter(Boolean).pop() ?? 'workspace' }];
+  if (serverOptions) {
+    const fromBrowser = isObject(msg.params.initializationOptions) ? msg.params.initializationOptions : {};
+    msg.params.initializationOptions = { ...fromBrowser, ...serverOptions };
+  }
 }
 
 /**
@@ -94,14 +98,20 @@ export function attachLspSocket(server: http.Server, opts: LspSocketOptions): vo
       released = true;
       setRunning(running - 1);
     };
-    child.stderr?.resume();
+    let stderrTail = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
+    });
     child.once('error', () => {
       release();
       if (!socket.destroyed && !ws) rejectUpgrade(socket, 503, `${def.name} language server failed to start.`);
     });
-    child.once('exit', () => {
+    child.once('exit', (code) => {
       release();
-      ws?.close();
+      if (code === 0 || code === null) return ws?.close();
+      const lastLine = stderrTail.trim().split('\n').pop() ?? '';
+      // A close reason may be at most 123 bytes.
+      ws?.close(1011, Buffer.from(`Exited with code ${code}. ${lastLine}`).subarray(0, 120).toString('utf8'));
     });
     let ws: import('ws').WebSocket | null = null;
 
@@ -127,7 +137,7 @@ export function attachLspSocket(server: http.Server, opts: LspSocketOptions): vo
             return;
           }
           if (!isObject(msg) || !child.stdin?.writable) return;
-          forceRoot(msg, cwd);
+          forceInitialize(msg, cwd, found.initializationOptions);
           child.stdin.write(encodeMessage(msg));
         });
         const stop = () => {

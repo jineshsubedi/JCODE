@@ -10,6 +10,9 @@ interface LspState {
   servers: LspServerInfo[];
   sessions: Record<string, SessionState>;
   installError: Record<string, string>;
+  /** TypeScript's built-in service already set up; the server can only take over after a reload. */
+  needsReload: boolean;
+  setNeedsReload: (v: boolean) => void;
   refresh: (workspace: string) => Promise<void>;
   install: (id: string) => Promise<void>;
   setSession: (id: string, s: SessionState | null) => void;
@@ -21,6 +24,8 @@ export const useLspStore = create<LspState>((set, get) => ({
   servers: [],
   sessions: {},
   installError: {},
+  needsReload: false,
+  setNeedsReload: (v) => set({ needsReload: v }),
   refresh: async (workspace) => {
     try {
       const res = await api.getLspServers(workspace);

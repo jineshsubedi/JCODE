@@ -61,13 +61,15 @@ test('answers server-to-client requests so the server never stalls', async () =>
 });
 
 test('pending requests reject when the connection drops, and the close callback fires once', async () => {
-  const s = await fakeServer((ws) => ws.on('message', () => ws.close()));
+  const s = await fakeServer((ws) => ws.on('message', () => ws.close(1011, 'Exited with code 3. boom')));
   const c = createLspClient(s.url);
   await c.ready;
   let closed = 0;
-  c.onClose(() => closed++);
+  let reason = '';
+  c.onClose((r) => { closed++; reason = r; });
   await assert.rejects(() => c.request('never', {}), /closed|disconnected/i);
   await waitFor(() => closed === 1);
+  assert.equal(reason, 'Exited with code 3. boom');
   await assert.rejects(() => c.request('after', {}), /closed|disconnected/i);
   s.stop();
 });

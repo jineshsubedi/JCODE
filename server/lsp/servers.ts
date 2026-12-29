@@ -82,6 +82,8 @@ export interface ResolvedServer {
   command: string;
   args: string[];
   viaNode: boolean;
+  /** Merged over the browser's `initializationOptions` by the bridge; the server side always wins. */
+  initializationOptions?: Record<string, unknown>;
 }
 
 /**
@@ -95,10 +97,14 @@ export function resolveServer(def: LspServerDef, ctx: ResolveContext): ResolvedS
     const root = p.join(ctx.dataDir, 'lsp', def.id, 'node_modules');
     const script = p.join(root, def.packages[0].name, def.entry);
     if (ctx.exists(script)) {
-      const args = [...def.args];
+      let initializationOptions: Record<string, unknown> | undefined;
       const tsserver = p.join(root, 'typescript', 'lib', 'tsserver.js');
-      if (def.id === 'typescript' && ctx.exists(tsserver)) args.push('--tsserver-path', tsserver);
-      return { source: 'app', command: script, args, viaNode: true };
+      if (def.id === 'typescript' && ctx.exists(tsserver)) {
+        // Use our own TypeScript (a project's node_modules copy is project-controlled code) and never let
+        // tsserver run `npm` in the background to fetch typings.
+        initializationOptions = { tsserver: { path: tsserver }, disableAutomaticTypingAcquisition: true };
+      }
+      return { source: 'app', command: script, args: [...def.args], viaNode: true, initializationOptions };
     }
   }
 

@@ -5,6 +5,7 @@ import {
   completionKind, fromLspRange, lspLanguageId, lspWsUrl, markerSeverity, markupToString, monacoLanguageFor,
   pathToUri, problemSeverity, toLspPosition, uriToPath, type LspRange,
 } from './convert';
+import { canStartTsSession, planTsModel } from './tsMute';
 import { useLspStore, type LspServerInfo } from './useLspStore';
 
 export interface LspDeps {
@@ -22,7 +23,6 @@ interface Session {
   versions: Map<string, number>;
   timers: Map<string, ReturnType<typeof setTimeout>>;
   diagnostics: Map<string, any[]>;
-  restore: (() => void) | null;
 }
 
 const SYNC_DEBOUNCE_MS = 120;
@@ -47,14 +47,25 @@ function toMonacoUri(rel: string): monaco.Uri {
   return monaco.Uri.from({ scheme: 'file', path: `/${rel}` });
 }
 
-// ---- Monaco's built-in TS/JS service duplicates what the server does; mute the overlapping features. ----
-function muteBuiltInTypeScript(): () => void {
-  const defaults = [monaco.typescript.typescriptDefaults, monaco.typescript.javascriptDefaults];
-  const saved = defaults.map((d) => d.modeConfiguration);
-  for (const d of defaults) {
+// ---- Monaco's built-in TS/JS service duplicates what the server does. Its switches are read once, when it sets
+// up on the first TS/JS model, so muting must happen before that (see tsMute.ts). ----
+let tsMuted = false;
+let tsSetupUnmuted = false;
+
+function muteBuiltInTypeScript(): void {
+  for (const d of [monaco.typescript.typescriptDefaults, monaco.typescript.javascriptDefaults]) {
     d.setModeConfiguration({ ...d.modeConfiguration, completionItems: false, hovers: false, definitions: false, signatureHelp: false, diagnostics: false });
   }
-  return () => defaults.forEach((d, i) => d.setModeConfiguration(saved[i]));
+  tsMuted = true;
+}
+
+function noteTsModel(model: monaco.editor.ITextModel): void {
+  const lang = model.getLanguageId();
+  if (lang !== 'typescript' && lang !== 'javascript') return;
+  const serverReady = store().servers.some((x) => x.id === 'typescript' && x.status === 'ready');
+  const plan = planTsModel({ muted: tsMuted, setupUnmuted: tsSetupUnmuted, serverReady });
+  if (plan === 'mute') muteBuiltInTypeScript();
+  else if (plan === 'setup-unmuted') tsSetupUnmuted = true;
 }
 
 function publishProblems(rel: string, diagnostics: any[]): void {
@@ -148,14 +159,12 @@ async function startSession(server: LspServerInfo): Promise<void> {
   const myGeneration = generation;
   store().setSession(server.id, { state: 'starting' });
   const client = createLspClient(lspWsUrl(window.location, workspace, server.id));
-  const session: Session = { server, client, state: 'starting', caps: {}, versions: new Map(), timers: new Map(), diagnostics: new Map(), restore: null };
+  const session: Session = { server, client, state: 'starting', caps: {}, versions: new Map(), timers: new Map(), diagnostics: new Map() };
   sessions.set(server.id, session);
 
   const fail = (message: string) => {
     if (sessions.get(server.id) !== session) return;
     session.state = 'error';
-    session.restore?.();
-    session.restore = null;
     for (const model of monaco.editor.getModels()) monaco.editor.setModelMarkers(model, `lsp-${server.id}`, []);
     for (const uri of session.diagnostics.keys()) {
       const rel = uriToPath(rootUri, uri);
@@ -166,7 +175,7 @@ async function startSession(server: LspServerInfo): Promise<void> {
     sessions.delete(server.id);
   };
 
-  client.onClose(() => fail('The language server stopped. Reopen a file to restart it.'));
+  client.onClose((reason) => fail(reason ? `The language server stopped: ${reason}` : 'The language server stopped. Reopen a file to restart it.'));
   client.onNotification('textDocument/publishDiagnostics', (p) => applyDiagnostics(session, p.uri, p.diagnostics ?? []));
 
   try {
@@ -197,7 +206,6 @@ async function startSession(server: LspServerInfo): Promise<void> {
     session.caps = init?.capabilities ?? {};
     client.notify('initialized', {});
     session.state = 'ready';
-    if (server.id === 'typescript') session.restore = muteBuiltInTypeScript();
     store().setSession(server.id, { state: 'ready' });
     for (const model of monaco.editor.getModels()) {
       const ids = modelUri(model);
@@ -213,6 +221,14 @@ function ensureForModel(model: monaco.editor.ITextModel): void {
   if (!ids) return;
   const server = serverFor(monacoLanguageFor(lspLanguageId(ids.rel)));
   if (!server) return;
+  if (server.id === 'typescript') {
+    noteTsModel(model);
+    const gate = canStartTsSession({ muted: tsMuted, setupUnmuted: tsSetupUnmuted });
+    if (gate.needsReload) {
+      store().setNeedsReload(true);
+      return;
+    }
+  }
   const existing = sessions.get(server.id);
   if (existing) {
     openDocument(existing, model);
@@ -406,7 +422,6 @@ export async function syncLspWorkspace(workspace: string | null): Promise<void> 
 export async function stopAllLsp(): Promise<void> {
   generation++;
   for (const s of [...sessions.values()]) {
-    s.restore?.();
     s.client.close();
   }
   sessions.clear();

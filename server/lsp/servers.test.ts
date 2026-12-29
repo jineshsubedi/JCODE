@@ -36,8 +36,9 @@ test('an app-managed install wins over PATH and runs through node', () => {
   assert.equal(r.source, 'app');
   assert.equal(r.viaNode, true);
   assert.equal(r.command, entry);
-  assert.ok(r.args.includes('--stdio'));
-  assert.ok(r.args.some((a) => a.endsWith(path.join('typescript', 'lib', 'tsserver.js'))));
+  assert.deepEqual(r.args, ['--stdio']);
+  assert.equal((r.initializationOptions as any).tsserver.path, tsserver, 'use the app-managed TypeScript, never one from the project');
+  assert.equal((r.initializationOptions as any).disableAutomaticTypingAcquisition, true, 'no background npm downloads');
 });
 
 test('falls back to a binary on PATH', () => {

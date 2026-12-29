@@ -7,7 +7,7 @@ export interface LspClient {
   request<T = any>(method: string, params: Json, timeoutMs?: number): Promise<T>;
   notify(method: string, params: Json): void;
   onNotification(method: string, cb: (params: any) => void): void;
-  onClose(cb: () => void): void;
+  onClose(cb: (reason: string) => void): void;
   readonly open: boolean;
   close(): void;
 }
@@ -20,7 +20,7 @@ export function createLspClient(url: string): LspClient {
   let closed = false;
   const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   const handlers = new Map<string, Array<(p: any) => void>>();
-  const closeCallbacks: Array<() => void> = [];
+  const closeCallbacks: Array<(reason: string) => void> = [];
 
   const send = (m: Message) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ jsonrpc: '2.0', ...m }));
@@ -63,7 +63,7 @@ export function createLspClient(url: string): LspClient {
     }
   });
 
-  ws.addEventListener('close', () => {
+  ws.addEventListener('close', (ev) => {
     if (closed) return;
     closed = true;
     isOpen = false;
@@ -72,7 +72,7 @@ export function createLspClient(url: string): LspClient {
       p.reject(new Error('Language server connection closed.'));
     }
     pending.clear();
-    closeCallbacks.forEach((cb) => cb());
+    closeCallbacks.forEach((cb) => cb(ev.reason ?? ''));
   });
 
   return {

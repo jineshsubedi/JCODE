@@ -11,7 +11,7 @@ function handle(msg) {
     const uri = msg.params.textDocument.uri;
     return send({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } }, severity: 1, message: 'fake problem 😀', source: 'fake' }] } });
   }
-  if (msg.method === 'test/exit') process.exit(3);
+  if (msg.method === 'test/exit') { process.stderr.write('fake stderr line\n'); setTimeout(() => process.exit(3), 30); return; }
   if (msg.method === 'shutdown') return send({ jsonrpc: '2.0', id: msg.id, result: null });
   if (msg.method === 'exit') process.exit(0);
   if (msg.id !== undefined) send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'unknown ' + msg.method } });

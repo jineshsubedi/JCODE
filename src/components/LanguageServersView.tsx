@@ -19,6 +19,7 @@ export function LanguageServersView() {
   const sessions = useLspStore((s) => s.sessions);
   const installError = useLspStore((s) => s.installError);
   const install = useLspStore((s) => s.install);
+  const needsReload = useLspStore((s) => s.needsReload);
   const [confirming, setConfirming] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,6 +45,15 @@ export function LanguageServersView() {
             <RefreshCw className="h-4 w-4" />
           </button>
         </div>
+
+        {needsReload && (
+          <div role="status" className="mt-6 flex items-center justify-between gap-4 rounded border border-[var(--color-caution)]/40 bg-[var(--color-surface)] p-4 text-sm text-[var(--color-ink-primary)]">
+            <span>The TypeScript language server is installed. Save your open files, then reload the editor once to switch from the built-in checker to it. Unsaved changes are lost on reload.</span>
+            <button type="button" onClick={() => window.location.reload()} className="shrink-0 rounded bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--color-accent-hover)]">
+              Reload
+            </button>
+          </div>
+        )}
 
         {!workspace && (
           <p className="mt-6 rounded border border-[var(--color-border-hairline)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-ink-secondary)]">

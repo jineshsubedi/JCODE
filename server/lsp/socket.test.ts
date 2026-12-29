@@ -29,7 +29,7 @@ async function start(token: string | null = null) {
       if (id !== 'good') throw new Error('No such workspace.');
       return os.tmpdir();
     },
-    resolve: (def) => (def.id === 'fake' ? { source: 'path', command: FAKE, args: [], viaNode: true } : null),
+    resolve: (def) => (def.id === 'fake' ? { source: 'path', command: FAKE, args: [], viaNode: true, initializationOptions: { injected: true, nested: { a: 1 } } } : null),
     onCount: (n) => (live.count = n),
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -86,6 +86,16 @@ test('initialize is relayed, the root is forced to the workspace, and secrets do
   s.stop();
 });
 
+test('server-side initialization options are merged over whatever the browser sends', async () => {
+  const s = await start();
+  const { ws } = await attempt(url(s.port));
+  const c = rpc(ws!);
+  const res = await c.request('initialize', { initializationOptions: { injected: false, fromBrowser: 1, nested: { b: 2 } } });
+  assert.deepEqual(res.result.echoedParams.initializationOptions, { injected: true, fromBrowser: 1, nested: { a: 1 } });
+  ws!.close();
+  s.stop();
+});
+
 test('requests and server-initiated notifications pass through, including unicode', async () => {
   const s = await start();
   const { ws } = await attempt(url(s.port));
@@ -113,9 +123,11 @@ test('closing the socket stops the server process; the server exiting closes the
   const b = await attempt(url(s.port));
   const cb = rpc(b.ws!);
   await cb.request('initialize', {});
-  const closed = new Promise<void>((r) => b.ws!.once('close', () => r()));
+  const closed = new Promise<{ code: number; reason: string }>((r) => b.ws!.once('close', (code, reason) => r({ code, reason: String(reason) })));
   cb.notify('test/exit', {});
-  await closed;
+  const info = await closed;
+  assert.match(info.reason, /code 3/, 'the reason says why the server stopped');
+  assert.match(info.reason, /fake stderr line/, 'and includes the last line it printed');
   await waitFor(() => s.live.count === 0);
   s.stop();
 });

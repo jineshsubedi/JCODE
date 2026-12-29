@@ -1,3 +1,4 @@
+import type { MonitorSnapshot } from '../../shared/monitor';
 import type {
   AgentLogEntry,
   CatalogModel,
@@ -112,6 +113,7 @@ export const api = {
     ),
 
   getHardware: () => requestJson<HardwareProfile>('/api/system/hardware'),
+  getMonitor: () => requestJson<MonitorSnapshot>('/api/system/monitor'),
 
   getStore: () =>
     requestJson<{

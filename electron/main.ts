@@ -44,6 +44,7 @@ function isSafeExternalUrl(rawUrl: string): boolean {
 /** Starts the private backend (production) or returns the dev server URL (development). */
 async function resolveAppUrl(): Promise<string> {
   if (isDev) return DEV_URL;
+  if (backend) return backend.url;
   backend = await startBackend({
     execPath: process.execPath,
     serverEntry: path.join(process.resourcesPath, 'dist-server', 'server.cjs'),
@@ -169,7 +170,9 @@ ipcMain.handle('notification:show', (_event, payload: unknown) => {
   return true;
 });
 
+// Without the lock this process is quitting; it must not start a second backend.
 app.whenReady().then(() => {
+  if (!hasLock) return;
   void createWindow();
 
   app.on('activate', () => {

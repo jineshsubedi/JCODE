@@ -4,6 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { loadServerConfig } from './server/config.ts';
 import { createRequestGuard } from './server/auth.ts';
+import { exitWhenParentGone, reportReady } from './server/lifecycle.ts';
 import {
   WORKSPACES_ROOT,
   resolveInsideWorkspace,
@@ -151,6 +152,7 @@ function searchWorkspaceFiles(
 
 async function startServer() {
   const config = loadServerConfig(process.env, process.cwd());
+  exitWhenParentGone();
   const defaultWorkspace = '';
   const app = express();
   let boundPort = config.port;
@@ -819,6 +821,7 @@ async function startServer() {
     const addr = httpServer.address();
     boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
     console.log(`OpenCode Studio server listening on http://${config.host}:${boundPort}`);
+    reportReady(boundPort);
   });
 }
 

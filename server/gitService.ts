@@ -2,7 +2,11 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolveInsideWorkspace } from './security.ts';
 
-const execFileAsync = promisify(execFile);
+import { sanitizedChildEnv } from './childEnv.ts';
+
+const execFileBase = promisify(execFile);
+const execFileAsync = (file: string, args: string[], opts: { cwd?: string; timeout?: number; maxBuffer?: number }) =>
+  execFileBase(file, args, { ...opts, env: sanitizedChildEnv(process.env), encoding: 'utf8' });
 
 export interface GitStatusResult {
   isRepo: boolean;

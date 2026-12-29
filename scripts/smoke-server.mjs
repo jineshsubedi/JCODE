@@ -30,7 +30,7 @@ const child = spawn(process.execPath, [entry], {
     OPENCODE_DATA_DIR: dataDir,
     OPENCODE_STATIC_DIR: path.resolve('dist'),
   },
-  stdio: 'inherit',
+  stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
 });
 
 let failure = null;
@@ -53,6 +53,11 @@ try {
   if (!ok) throw new Error('server did not answer 200 with the token within 15 s');
   const noToken = await fetch(url);
   if (noToken.status !== 401) throw new Error(`expected 401 without token, got ${noToken.status}`);
+  // The backend must exit by itself when its launcher goes away (no orphans).
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.disconnect();
+  const result = await Promise.race([exited.then(() => 'exited'), new Promise((r) => setTimeout(() => r('alive'), 5000))]);
+  if (result !== 'exited') throw new Error('backend did not exit after its launcher disconnected');
   console.log('smoke: OK');
 } catch (err) {
   failure = err;

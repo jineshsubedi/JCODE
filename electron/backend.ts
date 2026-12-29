@@ -1,17 +1,5 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import net from 'node:net';
-
-export function findFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.on('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as net.AddressInfo;
-      s.close(() => resolve(port));
-    });
-  });
-}
 
 export function buildBackendEnv(input: {
   baseEnv: NodeJS.ProcessEnv;
@@ -40,18 +28,17 @@ export interface RunningBackend {
   stop(): void;
 }
 
-export async function startBackend(opts: {
-  execPath: string;
-  serverEntry: string;
-  dataDir: string;
-  staticDir: string;
-}): Promise<RunningBackend> {
-  const port = await findFreePort();
+export async function startBackend(
+  opts: { execPath: string; serverEntry: string; dataDir: string; staticDir: string },
+  timeoutMs = 15000
+): Promise<RunningBackend> {
   const token = crypto.randomBytes(32).toString('hex');
-  const url = `http://127.0.0.1:${port}`;
+  // PORT=0: the backend binds a free port itself and reports it over IPC, so there is no
+  // window in which another program could take a pre-picked port. The IPC channel also lets
+  // the backend notice a dead launcher and exit instead of being orphaned.
   const child = spawn(opts.execPath, [opts.serverEntry], {
-    env: buildBackendEnv({ baseEnv: process.env, port, token, dataDir: opts.dataDir, staticDir: opts.staticDir }),
-    stdio: 'ignore',
+    env: buildBackendEnv({ baseEnv: process.env, port: 0, token, dataDir: opts.dataDir, staticDir: opts.staticDir }),
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     windowsHide: true,
   });
   let exited = false;
@@ -65,17 +52,33 @@ export async function startBackend(opts: {
     if (!exited) child.kill();
   };
 
-  const deadline = Date.now() + 15000;
-  while (Date.now() < deadline) {
-    if (exited) throw new Error('The backend process exited before it became ready.');
-    try {
-      const res = await fetch(`${url}/api/system/hardware`, { headers: { 'x-opencode-token': token } });
-      if (res.ok) return { url, token, stop };
-    } catch {
-      // still starting
-    }
-    await new Promise((r) => setTimeout(r, 150));
+  const port = await new Promise<number>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      stop();
+      reject(new Error(`The backend did not become ready within ${Math.round(timeoutMs / 1000)} seconds.`));
+    }, timeoutMs);
+    child.on('message', (msg) => {
+      const m = msg as { type?: string; port?: number };
+      if (m && m.type === 'ready' && typeof m.port === 'number') {
+        clearTimeout(timer);
+        resolve(m.port);
+      }
+    });
+    child.on('exit', () => {
+      clearTimeout(timer);
+      reject(new Error('The backend process exited before it became ready.'));
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+
+  const url = `http://127.0.0.1:${port}`;
+  const res = await fetch(`${url}/api/system/hardware`, { headers: { 'x-opencode-token': token } }).catch(() => null);
+  if (!res || !res.ok) {
+    stop();
+    throw new Error('The backend started but did not accept the launch token.');
   }
-  stop();
-  throw new Error('The backend did not become ready within 15 seconds.');
+  return { url, token, stop };
 }

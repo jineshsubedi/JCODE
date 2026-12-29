@@ -13,6 +13,9 @@ import {
 } from './server/conversations.ts';
 import { streamOllamaPull } from './server/pullStream.ts';
 import { createRequestGuard } from './server/auth.ts';
+import { attachTerminalSocket } from './server/terminal/socket.ts';
+import { createTerminalManager } from './server/terminal/sessions.ts';
+import { sanitizedChildEnv } from './server/childEnv.ts';
 import { exitWhenParentGone, reportReady } from './server/lifecycle.ts';
 import {
   WORKSPACES_ROOT,
@@ -934,12 +937,27 @@ async function startServer() {
     });
   }
 
+  const terminals = createTerminalManager();
   const httpServer = app.listen(config.port, config.host, () => {
     const addr = httpServer.address();
     boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
     console.log(`OpenCode Studio server listening on http://${config.host}:${boundPort}`);
     reportReady(boundPort);
   });
+  attachTerminalSocket(httpServer, {
+    token: config.token,
+    port: () => boundPort,
+    resolveCwd: resolveWorkspaceRoot,
+    env: sanitizedChildEnv(process.env),
+    manager: terminals,
+  });
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => {
+      terminals.killAll();
+      process.exit(0);
+    });
+  }
+  process.once('exit', () => terminals.killAll());
 }
 
 startServer().catch((err) => {

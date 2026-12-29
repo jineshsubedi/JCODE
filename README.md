@@ -11,6 +11,7 @@ OpenCode Studio combines a Monaco-powered code editor with local open-weight mod
 - **VS Code-style workbench**: Activity Bar, Explorer with real filesystem CRUD and drag-and-drop, multi-tab Monaco Editor, Split Editor, Diff Editor, Markdown Preview, Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`), and light/dark themes.
 - **Model Marketplace**: Dynamically queries Hugging Face Hub for GGUF coding models (`Qwen Coder`, `DeepSeek Coder`, `StarCoder2`, `CodeGemma`, `IBM Granite Code`, `Gemma`, `Llama`, embeddings) with honest offline fallback.
 - **First-run profile**: the setup wizard asks your role, interests, languages and theme, then recommends matching extensions you can tick and enable.
+- **Fully offline UI**: the editor (Monaco), its language workers and all fonts ship inside the app, so it never contacts a CDN.
 - **Real terminal**: your own shell (bash/zsh on Linux, PowerShell on Windows) in the project folder, with multiple tabs that keep running while hidden. Commands the AI agent runs stay allowlisted and need your approval; they show in the *Command Log* tab.
 - **Claude-style chat**: multiple saved conversations (new, switch, rename, delete), streaming replies, and per-model "Agent-capable" / "Chat only" tags with a warning when Agent mode is used with a chat-only model.
 - **One-click model install**: confirm once and watch real download progress, speed and a working Cancel button (Ollama).

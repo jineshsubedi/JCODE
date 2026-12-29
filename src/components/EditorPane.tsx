@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import Editor, { DiffEditor, loader, type OnMount } from '@monaco-editor/react';
+import Editor, { DiffEditor, type OnMount } from '@monaco-editor/react';
+import '../lib/monacoSetup';
 import {
   X,
   Columns2,
@@ -21,8 +22,6 @@ import { ModelMarketplace } from './ModelMarketplace';
 import { RuntimeManagerView } from './RuntimeManagerView';
 import { ApiClientView } from './ApiClientView';
 import { DatabaseExplorerView } from './DatabaseExplorerView';
-
-loader.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs' } });
 
 function renderSimpleMarkdown(md: string): string[] {
   return md.split('\n');

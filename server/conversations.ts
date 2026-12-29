@@ -1,6 +1,7 @@
 export const DEFAULT_TITLE = 'New chat';
 export const MAX_CONVERSATIONS = 50;
 export const MAX_MESSAGES = 200;
+export const LEGACY_CONVERSATION_ID = 'conv-legacy';
 
 export interface StoredMessage {
   id: string;
@@ -48,7 +49,7 @@ export function migrateLegacyChat(
   const last = legacy[legacy.length - 1].timestamp || now;
   return {
     conversations: [
-      { id: `conv-legacy-${Date.parse(now) || 0}`, title: 'Previous chat', createdAt: legacy[0].timestamp || now, updatedAt: last, messages: legacy.slice(-MAX_MESSAGES) },
+      { id: LEGACY_CONVERSATION_ID, title: 'Previous chat', createdAt: legacy[0].timestamp || now, updatedAt: last, messages: legacy.slice(-MAX_MESSAGES) },
     ],
     legacy: [],
   };

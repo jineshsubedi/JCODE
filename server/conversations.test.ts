@@ -84,3 +84,10 @@ test('prune keeps the most recently updated 50; summarize sorts newest first wit
   assert.equal((s[0] as unknown as { messages?: unknown }).messages, undefined);
   assert.equal(s[0].messageCount, 0);
 });
+
+test('migrated conversation id is stable across reads (so it can be opened before it is first saved)', () => {
+  const legacy = [msg('1', 'user', 'hi')];
+  const a = migrateLegacyChat([], legacy, '2026-01-02T00:00:00.000Z');
+  const b = migrateLegacyChat([], legacy, '2026-06-09T12:34:56.000Z');
+  assert.equal(a.conversations[0].id, b.conversations[0].id);
+});

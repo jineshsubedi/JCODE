@@ -11,7 +11,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { app, BrowserWindow, ipcMain, dialog, shell, Notification, session } from 'electron';
-import { startBackend, type RunningBackend } from './backend.ts';
+import { startBackend, tokenInjectionUrls, type RunningBackend } from './backend.ts';
 
 const DEV_URL = process.env.OPENCODE_DEV_URL ?? 'http://127.0.0.1:3000';
 const isDev = process.env.NODE_ENV === 'development';
@@ -52,7 +52,7 @@ async function resolveAppUrl(): Promise<string> {
     staticDir: path.join(process.resourcesPath, 'dist'),
   });
   const { url, token } = backend;
-  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`${url}/*`] }, (details, callback) => {
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: tokenInjectionUrls(url) }, (details, callback) => {
     callback({ requestHeaders: { ...details.requestHeaders, 'x-opencode-token': token } });
   });
   return url;

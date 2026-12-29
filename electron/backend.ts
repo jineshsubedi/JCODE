@@ -82,3 +82,9 @@ export async function startBackend(
   }
   return { url, token, stop };
 }
+
+/** Request URL patterns that get the per-launch token header: the backend's HTTP API and its terminal WebSocket. */
+export function tokenInjectionUrls(backendUrl: string): string[] {
+  const origin = backendUrl.replace(/\/+$/, '');
+  return [`${origin}/*`, `${origin.replace(/^http:/, 'ws:')}/*`];
+}

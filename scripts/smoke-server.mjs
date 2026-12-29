@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import WebSocket from 'ws';
 
 const entry = path.resolve('dist-server/server.cjs');
 if (!fs.existsSync(entry)) {
@@ -53,6 +54,40 @@ try {
   if (!ok) throw new Error('server did not answer 200 with the token within 15 s');
   const noToken = await fetch(url);
   if (noToken.status !== 401) throw new Error(`expected 401 without token, got ${noToken.status}`);
+  // The terminal: a real shell works with the token, and foreign origins / missing tokens are refused.
+  fs.mkdirSync(path.join(dataDir, 'workspaces', 'smoke'), { recursive: true });
+  const wsUrl = `ws://127.0.0.1:${port}/api/terminal/ws?workspace=smoke&cols=80&rows=24`;
+  const tryOpen = (headers) =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(wsUrl, { headers });
+      ws.once('open', () => resolve({ status: 101, ws }));
+      ws.once('unexpected-response', (_q, res) => {
+        res.resume();
+        resolve({ status: res.statusCode });
+      });
+      ws.once('error', () => undefined);
+    });
+  if ((await tryOpen({})).status !== 401) throw new Error('terminal socket must refuse a missing token');
+  if ((await tryOpen({ 'x-opencode-token': 'smoke', Origin: 'https://evil.example' })).status !== 403) {
+    throw new Error('terminal socket must refuse a foreign origin');
+  }
+  const term = await tryOpen({ 'x-opencode-token': 'smoke' });
+  if (term.status !== 101) throw new Error(`terminal socket should open, got ${term.status}`);
+  const echoed = await new Promise((resolve) => {
+    let out = '';
+    const timer = setTimeout(() => resolve(false), 8000);
+    term.ws.on('message', (m) => {
+      const msg = JSON.parse(String(m));
+      if (msg.type === 'output') out += msg.data;
+      if (out.includes('smoke-pty-42')) {
+        clearTimeout(timer);
+        resolve(true);
+      }
+    });
+    term.ws.send(JSON.stringify({ type: 'input', data: 'echo smoke-pty-$((6*7))\n' }));
+  });
+  if (!echoed) throw new Error('terminal did not run a command');
+  term.ws.close();
   // The backend must exit by itself when its launcher goes away (no orphans).
   const exited = new Promise((resolve) => child.once('exit', resolve));
   child.disconnect();

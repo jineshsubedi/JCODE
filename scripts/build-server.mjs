@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { execFileSync } from 'node:child_process';
 
 await build({
   entryPoints: ['server.ts'],
@@ -7,6 +8,8 @@ await build({
   platform: 'node',
   format: 'cjs',
   target: 'node22',
-  external: ['vite'],
+  external: ['vite', 'node-pty'],
   logLevel: 'info',
 });
+
+execFileSync(process.execPath, ['scripts/stage-node-pty.mjs'], { stdio: 'inherit' });

@@ -13,6 +13,14 @@ const unpacked = path.join(dir, win ? 'win-unpacked' : 'linux-unpacked', 'resour
 for (const rel of ['dist-server/server.cjs', 'dist/index.html']) {
   if (!fs.existsSync(path.join(unpacked, rel))) errors.push(`missing resources/${rel}`);
 }
+const pty = path.join(unpacked, 'dist-server/node_modules/node-pty');
+const nativeCandidates = win
+  ? ['prebuilds/win32-x64/conpty.node', 'prebuilds/win32-x64/pty.node']
+  : ['build/Release/pty.node'];
+if (!fs.existsSync(path.join(pty, 'package.json'))) errors.push('missing resources/dist-server/node_modules/node-pty');
+for (const rel of nativeCandidates) {
+  if (!fs.existsSync(path.join(pty, rel))) errors.push(`missing node-pty native file ${rel}`);
+}
 if (errors.length) {
   console.error('verify-package FAILED:\n- ' + errors.join('\n- '));
   process.exit(1);

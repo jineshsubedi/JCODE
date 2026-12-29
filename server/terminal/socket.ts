@@ -61,7 +61,7 @@ export function attachTerminalSocket(server: http.Server, opts: TerminalSocketOp
       return;
     }
     if (opts.token !== null) {
-      const given = req.headers[TOKEN_HEADER] ?? url.searchParams.get('token');
+      const given = req.headers[TOKEN_HEADER]; // header only: URLs get logged
       if (!tokenOk(opts.token, given)) {
         reject(socket, 401, 'Missing or invalid token.');
         return;

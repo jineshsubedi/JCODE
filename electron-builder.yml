@@ -17,10 +17,19 @@ extraResources:
     to: dist
   - from: dist-server
     to: dist-server
+  # electron-builder drops any node_modules folder it finds while copying a directory, so the
+  # staged native module gets its own entry (node_modules appears only in the destination).
+  - from: dist-server/node_modules/node-pty
+    to: dist-server/node_modules/node-pty
   - from: build/icon.png
     to: build/icon.png
 
 asar: true
+
+# Nothing from node_modules is packed into the asar: the app and backend are bundled, and node-pty
+# (N-API, so one build works under Electron's Node too) is staged next to the backend by
+# scripts/stage-node-pty.mjs. Rebuilding against Electron headers would only need the network.
+npmRebuild: false
 
 linux:
   target:

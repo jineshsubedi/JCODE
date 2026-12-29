@@ -13,13 +13,14 @@ import {
   Square,
 } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
+import { TerminalView } from './TerminalView';
 import type { AiActivityEntry, BottomTabId } from '../types/ide';
 
 const TABS: Array<{ id: BottomTabId; label: string; icon: typeof Terminal }> = [
   { id: 'terminal', label: 'Terminal', icon: Terminal },
   { id: 'problems', label: 'Problems', icon: AlertTriangle },
   { id: 'output', label: 'Output', icon: ScrollText },
-  { id: 'debug-console', label: 'Debug Console', icon: Bug },
+  { id: 'debug-console', label: 'Command Log', icon: Bug },
   { id: 'ai-activity', label: 'AI Activity', icon: Bot },
   { id: 'downloads', label: 'Downloads', icon: Download },
 ];
@@ -150,7 +151,7 @@ export function BottomPanel() {
           })}
         </div>
         <div className="flex items-center gap-1">
-          {(activeTab === 'terminal' || activeTab === 'debug-console') && terminalHistory.length > 0 && (
+          {activeTab === 'debug-console' && terminalHistory.length > 0 && (
             <button
               type="button"
               title="Clear terminal output"
@@ -184,13 +185,15 @@ export function BottomPanel() {
       </div>
 
       <div className="flex-1 overflow-y-auto bg-[var(--color-canvas)] font-mono text-xs">
-        {(activeTab === 'terminal' || activeTab === 'debug-console') && (
+        {activeTab === 'terminal' && <TerminalView />}
+
+        {activeTab === 'debug-console' && (
           <div className="flex h-full flex-col">
             <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
               {terminalHistory.length === 0 ? (
                 <div className="text-[var(--color-ink-muted)]">
                   {activeWorkspace
-                    ? `Workspace terminal ready (${activeWorkspacePath || activeWorkspace}). Use ArrowUp/Down for command history. Allowlisted executables: ls, node, npm, git, cat, grep, pwd.`
+                    ? `Command log for ${activeWorkspacePath || activeWorkspace}. Commands the AI agent runs (and preset commands) appear here after you approve them; only allowlisted executables run: ls, node, npm, git, cat, grep, pwd. Use the Terminal tab for your own shell.`
                     : 'Open a local folder in Explorer to enable the workspace terminal.'}
                 </div>
               ) : (

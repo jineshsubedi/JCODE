@@ -936,7 +936,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       };
       set((s) => ({
         terminalHistory: [...s.terminalHistory.slice(-40), entry],
-        bottomTab: 'terminal',
+        bottomTab: 'debug-console',
         bottomPanelOpen: true,
       }));
       if (command.startsWith('git ') || command.startsWith('touch ') || command.startsWith('mkdir ')) {

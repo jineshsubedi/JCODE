@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 .superpowers/
+dist-server/
+dist-electron/
+release/

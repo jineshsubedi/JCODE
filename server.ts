@@ -1,7 +1,6 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import { loadServerConfig } from './server/config.ts';
 import { createRequestGuard } from './server/auth.ts';
@@ -802,6 +801,7 @@ async function startServer() {
 
   const isProduction = config.isProduction;
   if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

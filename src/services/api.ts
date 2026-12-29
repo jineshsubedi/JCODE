@@ -2,6 +2,7 @@ import type { MonitorSnapshot } from '../../shared/monitor';
 import type {
   AgentLogEntry,
   CatalogModel,
+  ConversationSummary,
   ChatMessage,
   FileNode,
   GitStatusResult,
@@ -119,6 +120,8 @@ export const api = {
     requestJson<{
       settings: IdeSettings;
       chatHistory: ChatMessage[];
+      conversations: ConversationSummary[];
+      lastConversationId: string | null;
       agentHistory: AgentLogEntry[];
       downloadedModels: Array<{ id: string; name: string; provider: string; quantization: string; sizeGb: number; source: string; installedAt: string }>;
     }>('/api/store'),
@@ -129,13 +132,36 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  saveChatMessage: (msg: ChatMessage) =>
-    requestJson<{ ok: boolean }>('/api/store/chat', {
-      method: 'POST',
-      body: JSON.stringify(msg),
+  listConversations: () =>
+    requestJson<{ conversations: ConversationSummary[]; lastConversationId: string | null }>('/api/conversations'),
+
+  createConversation: () => requestJson<{ id: string }>('/api/conversations', { method: 'POST', body: '{}' }),
+
+  getConversation: (id: string) =>
+    requestJson<{ conversation: { id: string; messages: ChatMessage[] } }>(`/api/conversations/${encodeURIComponent(id)}`),
+
+  renameConversation: (id: string, title: string) =>
+    requestJson<{ conversations: ConversationSummary[] }>(`/api/conversations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
     }),
 
-  clearChat: () => requestJson<{ ok: boolean }>('/api/store/chat', { method: 'DELETE' }),
+  deleteConversation: (id: string) =>
+    requestJson<{ conversations: ConversationSummary[] }>(`/api/conversations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  saveChatMessage: (conversationId: string, msg: ChatMessage) =>
+    requestJson<{ ok: boolean; conversations: ConversationSummary[] }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { method: 'POST', body: JSON.stringify(msg) }
+    ),
+
+  clearChat: (conversationId: string) =>
+    requestJson<{ ok: boolean; conversations: ConversationSummary[] }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { method: 'DELETE' }
+    ),
 
   saveAgentLog: (entry: AgentLogEntry) =>
     requestJson<{ ok: boolean }>('/api/store/agent-history', {

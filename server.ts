@@ -4,6 +4,13 @@ import path from 'node:path';
 import { z } from 'zod';
 import { loadServerConfig } from './server/config.ts';
 import { createDefaultCollector } from './server/monitor/snapshot.ts';
+import {
+  appendMessage,
+  createConversation,
+  deleteConversation,
+  renameConversation,
+  summarize,
+} from './server/conversations.ts';
 import { streamOllamaPull } from './server/pullStream.ts';
 import { createRequestGuard } from './server/auth.ts';
 import { exitWhenParentGone, reportReady } from './server/lifecycle.ts';
@@ -431,7 +438,8 @@ async function startServer() {
   });
 
   app.get('/api/store', (_req, res) => {
-    res.json(readLocalStore());
+    const store = readLocalStore();
+    res.json({ ...store, conversations: summarize(store.conversations) });
   });
 
   app.post('/api/store/settings', (req, res) => {
@@ -450,34 +458,84 @@ async function startServer() {
     res.json({ settings: store.settings });
   });
 
-  app.post('/api/store/chat', (req, res) => {
-    const parsed = z
-      .object({
-        id: z.string(),
-        role: z.enum(['user', 'assistant', 'system']),
-        content: z.string(),
-        model: z.string().optional(),
-        mode: z.enum(['chat', 'agent']),
-        timestamp: z.string(),
-        contextFiles: z.array(z.string()).optional(),
-      })
-      .safeParse(req.body);
+  const messageSchema = z.object({
+    id: z.string(),
+    role: z.enum(['user', 'assistant', 'system']),
+    content: z.string(),
+    model: z.string().optional(),
+    mode: z.enum(['chat', 'agent']),
+    timestamp: z.string(),
+    contextFiles: z.array(z.string()).optional(),
+  });
+
+  app.get('/api/conversations', (_req, res) => {
+    const store = readLocalStore();
+    res.json({ conversations: summarize(store.conversations), lastConversationId: store.lastConversationId });
+  });
+
+  app.post('/api/conversations', (_req, res) => {
+    const store = readLocalStore();
+    const id = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    store.conversations = createConversation(store.conversations, id, new Date().toISOString());
+    store.lastConversationId = id;
+    writeLocalStore(store);
+    res.json({ id });
+  });
+
+  app.get('/api/conversations/:id', (req, res) => {
+    const store = readLocalStore();
+    const conv = store.conversations.find((c) => c.id === req.params.id);
+    if (!conv) {
+      res.status(404).json({ error: 'Conversation not found.' });
+      return;
+    }
+    store.lastConversationId = conv.id;
+    writeLocalStore(store);
+    res.json({ conversation: conv });
+  });
+
+  app.patch('/api/conversations/:id', (req, res) => {
+    const parsed = z.object({ title: z.string() }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid title.' });
+      return;
+    }
+    const store = readLocalStore();
+    store.conversations = renameConversation(store.conversations, req.params.id, parsed.data.title);
+    writeLocalStore(store);
+    res.json({ conversations: summarize(store.conversations) });
+  });
+
+  app.delete('/api/conversations/:id', (req, res) => {
+    const store = readLocalStore();
+    store.conversations = deleteConversation(store.conversations, req.params.id);
+    if (store.lastConversationId === req.params.id) store.lastConversationId = null;
+    writeLocalStore(store);
+    res.json({ conversations: summarize(store.conversations) });
+  });
+
+  app.post('/api/conversations/:id/messages', (req, res) => {
+    const parsed = messageSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid chat message.' });
       return;
     }
     const store = readLocalStore();
-    store.chatHistory.push(parsed.data);
-    store.chatHistory = store.chatHistory.slice(-200);
+    try {
+      store.conversations = appendMessage(store.conversations, req.params.id, parsed.data, new Date().toISOString());
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : 'Conversation not found.' });
+      return;
+    }
     writeLocalStore(store);
-    res.json({ ok: true });
+    res.json({ ok: true, conversations: summarize(store.conversations) });
   });
 
-  app.delete('/api/store/chat', (_req, res) => {
+  app.delete('/api/conversations/:id/messages', (req, res) => {
     const store = readLocalStore();
-    store.chatHistory = [];
+    store.conversations = store.conversations.map((c) => (c.id === req.params.id ? { ...c, messages: [] } : c));
     writeLocalStore(store);
-    res.json({ ok: true });
+    res.json({ ok: true, conversations: summarize(store.conversations) });
   });
 
   app.post('/api/store/agent-history', (req, res) => {

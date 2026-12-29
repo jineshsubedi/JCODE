@@ -14,6 +14,7 @@ import type {
   CatalogModel,
   ChatFileActionSummary,
   ChatMessage,
+  ConversationSummary,
   DiagnosticItem,
   DownloadJob,
   EditorTab,
@@ -122,6 +123,8 @@ interface IdeState {
   catalogNextOffset: number;
   downloadJobs: DownloadJob[];
   chatHistory: ChatMessage[];
+  conversations: ConversationSummary[];
+  activeConversationId: string | null;
   chatSending: boolean;
   assistantMode: 'chat' | 'agent';
   agentHistory: AgentLogEntry[];
@@ -196,6 +199,10 @@ interface IdeState {
   sendChatMessage: (prompt: string, contextFiles: string[], contextSnippet: string) => Promise<void>;
   stopAiGeneration: () => void;
   clearChatHistory: () => Promise<void>;
+  newConversation: () => Promise<void>;
+  switchConversation: (id: string) => Promise<void>;
+  renameConversation: (id: string, title: string) => Promise<void>;
+  deleteConversation: (id: string) => Promise<void>;
   recordAgentAction: (entry: Omit<AgentLogEntry, 'id' | 'timestamp'>) => Promise<void>;
   setPendingDiff: (diff: PendingDiffApproval | null) => void;
   applyPendingDiff: () => Promise<void>;
@@ -252,6 +259,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   catalogNextOffset: 0,
   downloadJobs: [],
   chatHistory: [],
+  conversations: [],
+  activeConversationId: null,
   chatSending: false,
   assistantMode: 'chat',
   agentHistory: [],
@@ -312,7 +321,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           ...DEFAULT_SETTINGS,
           ...storeRes.settings,
         },
-        chatHistory: storeRes.chatHistory,
+        chatHistory: [],
+        conversations: storeRes.conversations,
         agentHistory: storeRes.agentHistory,
         hardware: hwRes,
         onboardingOpen: autostart ? false : !storeRes.settings.onboardingCompleted,
@@ -336,6 +346,14 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         }
       }
 
+      {
+        const convs = storeRes.conversations;
+        const startId =
+          (storeRes.lastConversationId && convs.some((c) => c.id === storeRes.lastConversationId)
+            ? storeRes.lastConversationId
+            : convs[0]?.id) ?? null;
+        if (startId) await get().switchConversation(startId);
+      }
       void get().refreshRuntime();
       if (activeWs) void get().refreshGit();
       void get().discoverModels('');
@@ -949,6 +967,9 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   sendChatMessage: async (prompt, contextFiles, contextSnippet) => {
+    if (!get().activeConversationId) await get().newConversation();
+    // Every save in this run goes to the conversation it started in, even if the user navigates away.
+    const conversationId = get().activeConversationId as string;
     const mode = get().assistantMode;
     const runId = `run-${Date.now()}`;
     const userMsg: ChatMessage = {
@@ -976,7 +997,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       bottomTab: 'ai-activity',
       bottomPanelOpen: true,
     }));
-    void api.saveChatMessage(userMsg);
+    void api.saveChatMessage(conversationId, userMsg).then((r) => get().activeConversationId === conversationId && set({ conversations: r.conversations }));
 
     get().logAiActivity(
       `Started ${mode} request (${prompt.slice(0, 80)}${prompt.length > 80 ? '...' : ''})`,
@@ -1008,7 +1029,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         ].join('\n'),
       };
       set((s) => ({ chatHistory: [...s.chatHistory, offlineMsg], chatSending: false }));
-      void api.saveChatMessage(offlineMsg);
+      void api.saveChatMessage(conversationId, offlineMsg);
       get().logAiActivity(
         `Blocked inference: ${runtimeProvider} offline at ${runtimeEndpoint}`,
         'error',
@@ -1319,7 +1340,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         pendingDiff: nextQueue[0] ?? null,
       };
     });
-    void api.saveChatMessage(finalMsg);
+    void api.saveChatMessage(conversationId, finalMsg).then((r) => set({ conversations: r.conversations }));
 
     const appliedCount = fileActionSummaries.filter((a) => a.status === 'applied').length;
     const queuedCount = fileActionSummaries.filter((a) => a.status === 'queued').length;
@@ -1335,8 +1356,41 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   clearChatHistory: async () => {
-    await api.clearChat();
-    set({ chatHistory: [] });
+    const id = get().activeConversationId;
+    if (!id) {
+      set({ chatHistory: [] });
+      return;
+    }
+    const res = await api.clearChat(id);
+    set({ chatHistory: [], conversations: res.conversations });
+  },
+
+  newConversation: async () => {
+    const { id } = await api.createConversation();
+    const list = await api.listConversations();
+    set({ activeConversationId: id, chatHistory: [], conversations: list.conversations });
+  },
+
+  switchConversation: async (id) => {
+    if (get().chatSending) return;
+    const res = await api.getConversation(id);
+    set({ activeConversationId: id, chatHistory: res.conversation.messages });
+  },
+
+  renameConversation: async (id, title) => {
+    const res = await api.renameConversation(id, title);
+    set({ conversations: res.conversations });
+  },
+
+  deleteConversation: async (id) => {
+    if (get().chatSending && get().activeConversationId === id) return;
+    const res = await api.deleteConversation(id);
+    set({ conversations: res.conversations });
+    if (get().activeConversationId === id) {
+      const next = res.conversations[0]?.id ?? null;
+      if (next) await get().switchConversation(next);
+      else set({ activeConversationId: null, chatHistory: [] });
+    }
   },
 
   recordAgentAction: async (entry) => {

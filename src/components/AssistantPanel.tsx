@@ -15,6 +15,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useIdeStore } from '../stores/useIdeStore';
+import { ConversationBar } from './ConversationBar';
 import { CAPABILITY_HINT, modelCapability } from '../../shared/modelCapabilities';
 import { selectRelevantContext } from '../lib/contextManager';
 import { AGENT_TOOL_REGISTRY } from '../lib/agentTools';
@@ -393,6 +394,8 @@ export function AssistantPanel() {
           </button>
         </div>
       </div>
+
+      <ConversationBar />
 
       {/* Local Installed Model Selector + Auto-apply Toggle */}
       <div className="space-y-1.5 border-b border-[var(--color-border-hairline)] bg-[var(--color-chrome)] px-2.5 py-2">

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_ROOT } from './security.ts';
+import { migrateLegacyChat, pruneConversations, type Conversation } from './conversations.ts';
 
 export interface RegisteredWorkspace {
   id: string;
@@ -45,6 +46,8 @@ export interface LocalStoreData {
     timestamp: string;
     contextFiles?: string[];
   }>;
+  conversations: Conversation[];
+  lastConversationId: string | null;
   agentHistory: Array<{
     id: string;
     tool: string;
@@ -94,6 +97,8 @@ export const DEFAULT_STORE: LocalStoreData = {
   registeredWorkspaces: [],
   lastWorkspaceId: null,
   chatHistory: [],
+  conversations: [],
+  lastConversationId: null,
   agentHistory: [],
   downloadedModels: [],
 };
@@ -113,7 +118,18 @@ export function readLocalStore(): LocalStoreData {
         ? parsed.registeredWorkspaces
         : [],
       lastWorkspaceId: typeof parsed.lastWorkspaceId === 'string' ? parsed.lastWorkspaceId : null,
-      chatHistory: Array.isArray(parsed.chatHistory) ? parsed.chatHistory.slice(-200) : [],
+      ...(() => {
+        const migrated = migrateLegacyChat(
+          Array.isArray(parsed.conversations) ? parsed.conversations : [],
+          Array.isArray(parsed.chatHistory) ? parsed.chatHistory.slice(-200) : [],
+          new Date().toISOString()
+        );
+        return {
+          chatHistory: migrated.legacy,
+          conversations: pruneConversations(migrated.conversations),
+          lastConversationId: typeof parsed.lastConversationId === 'string' ? parsed.lastConversationId : null,
+        };
+      })(),
       agentHistory: Array.isArray(parsed.agentHistory) ? parsed.agentHistory.slice(-200) : [],
       downloadedModels: Array.isArray(parsed.downloadedModels) ? parsed.downloadedModels : [],
     };

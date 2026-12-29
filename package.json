@@ -13,7 +13,10 @@
     "test": "node --import tsx --test \"src/**/*.test.ts\" \"server/**/*.test.ts\" \"electron/**/*.test.ts\"",
     "build:server": "node scripts/build-server.mjs",
     "smoke:server": "node scripts/smoke-server.mjs",
-    "build:electron": "node scripts/build-electron.mjs"
+    "build:electron": "node scripts/build-electron.mjs",
+    "build:app": "npm run build && npm run build:server && npm run build:electron",
+    "dist:linux": "npm run build:app && electron-builder --linux AppImage deb",
+    "dist:win": "npm run build:app && electron-builder --win nsis"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

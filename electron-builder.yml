@@ -7,18 +7,18 @@ directories:
   buildResources: build
 
 files:
-  - dist/**/*
   - dist-electron/**/*
   - package.json
   - "!node_modules/**/*"
 
+# Unpacked so the backend child process reads real files (not asar).
 extraResources:
-  - from: server.ts
-    to: server.ts
-  - from: server
-    to: server
-  - from: package.json
-    to: package.json
+  - from: dist
+    to: dist
+  - from: dist-server
+    to: dist-server
+  - from: build/icon.png
+    to: build/icon.png
 
 asar: true
 
@@ -27,24 +27,20 @@ linux:
     - target: AppImage
       arch:
         - x64
-        - arm64
     - target: deb
-      arch:
-        - x64
-    - target: rpm
       arch:
         - x64
   category: Development
   maintainer: OpenCode Studio Contributors <noreply@opencode.local>
-  synopsis: Free, local-first AI IDE powered by Ollama and llama.cpp
+  synopsis: Free, local-first AI code editor with a local model marketplace
   description: |
     OpenCode Studio is a free, local-first AI code editor combining Monaco Editor,
-    hardware-aware GGUF model discovery, Git source control, and local AI runtimes
+    hardware-aware local model discovery, Git source control, and local AI runtimes
     with zero subscriptions and zero telemetry.
   desktop:
     entry:
       Name: OpenCode Studio
-      Comment: Free, local-first AI IDE
+      Comment: Free, local-first AI code editor
       StartupWMClass: opencode-studio
       Categories: Development;IDE;TextEditor;
       MimeType: text/plain;inode/directory;
@@ -63,9 +59,12 @@ deb:
 
 win:
   target:
-    - nsis
+    - target: nsis
+      arch:
+        - x64
 
-mac:
-  category: public.app-category.developer-tools
-  target:
-    - dmg
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

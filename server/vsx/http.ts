@@ -13,8 +13,10 @@ export class VsxHttpError extends Error {
 }
 
 /**
- * Registry/API requests may only redirect inside their own origin. File downloads may be redirected to a CDN
- * (https only, a few hops) because the caller checks the bytes against a checksum fetched from the registry itself.
+ * JSON API requests may only redirect inside their own origin. The checksum file and the .vsix are named by the
+ * registry and served from its file storage on another host (a 302, https only, a few hops). Trust therefore rests
+ * on TLS to open-vsx.org and the registry's own redirects; the checksum catches truncated or corrupted downloads,
+ * it is not independent proof of who built the file.
  */
 export function createVsxHttp(opts: VsxHttpOptions): VsxHttp {
   const maxRedirects = opts.maxRedirects ?? 4;
@@ -47,7 +49,7 @@ export function createVsxHttp(opts: VsxHttpOptions): VsxHttp {
       return res.json();
     },
     async getText(url) {
-      const res = await request(url, { sameOriginOnly: true, timeoutMs: 30_000 });
+      const res = await request(url, { sameOriginOnly: false, timeoutMs: 30_000 });
       return res.text();
     },
     async getBytes(url, maxBytes) {

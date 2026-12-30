@@ -25,6 +25,12 @@ test('json follows redirects inside the same origin only', async () => {
   await assert.rejects(() => client().getJson(`${a}/away`), /another site|redirect/i);
 });
 
+test('checksum text may also be served from the registry\'s file storage on another host', async () => {
+  const storage = await serve((_q, r) => r.end('ab'.repeat(32) + '  x.vsix\n'));
+  const a = await serve((_q, r) => { r.writeHead(302, { location: `${storage}/x.sha256` }); r.end(); });
+  assert.match(await client().getText(`${a}/x.sha256`), /^abab/);
+});
+
 test('bytes may be served from another host after a redirect (the caller verifies a checksum)', async () => {
   const cdn = await serve((_q, r) => r.end('payload'));
   const a = await serve((_q, r) => { r.writeHead(302, { location: `${cdn}/f` }); r.end(); });

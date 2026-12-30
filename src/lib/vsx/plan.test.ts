@@ -19,7 +19,7 @@ test('a language Monaco does not know is registered with its configuration and g
   assert.deepEqual(p.grammarSources, [{ scopeName: 'source.foo', path: 'g.json', content: '{}' }]);
 });
 
-test('a language Monaco already knows keeps its own tokenizer and configuration, but still gets snippets', () => {
+test('a language with built-in services (TypeScript) keeps its own tokenizer and configuration, but still gets snippets and file types', () => {
   const ext: ExtContents = {
     ...empty('acme.ts'),
     languages: [{ id: 'typescript', aliases: [], extensions: ['.ts'], filenames: [], configuration: { comments: {} } }],
@@ -32,6 +32,19 @@ test('a language Monaco already knows keeps its own tokenizer and configuration,
   assert.deepEqual(p.tokenizers, []);
   assert.equal(p.snippets[0].languageId, 'typescript');
   assert.equal(p.snippets[0].items[0].label, 'log');
+});
+
+test('a language Monaco ships only as a light tokenizer (GraphQL) is not re-registered, but the extension supplies its grammar, config and file types', () => {
+  const ext: ExtContents = {
+    ...empty('graphql.syntax'),
+    languages: [{ id: 'graphql', aliases: [], extensions: ['.graphql', '.gql'], filenames: [], configuration: { comments: { lineComment: '#' } } }],
+    grammars: [{ language: 'graphql', scopeName: 'source.graphql', path: 'g.json', content: '{}' }],
+  };
+  const p = planRegistrations([ext], new Set([...known, 'graphql']));
+  assert.deepEqual(p.languages, []);
+  assert.deepEqual(p.tokenizers, [{ languageId: 'graphql', scopeName: 'source.graphql' }]);
+  assert.deepEqual(p.configs, [{ languageId: 'graphql', json: { comments: { lineComment: '#' } } }]);
+  assert.deepEqual(p.fileTypes, [{ id: 'graphql', extensions: ['.graphql', '.gql'], filenames: [] }]);
 });
 
 test('two extensions declaring the same new language share one registration with merged file types', () => {

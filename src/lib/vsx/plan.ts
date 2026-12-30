@@ -22,13 +22,17 @@ const VSCODE_TO_MONACO: Record<string, string> = {
   jsonc: 'json',
 };
 
+/** Languages with Monaco language services behind them: an extension never replaces their tokenizer or configuration. */
+const PROTECTED = new Set(['plaintext', 'typescript', 'javascript', 'json', 'css', 'scss', 'less', 'html']);
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 const union = (a: string[], b: string[]) => [...a, ...b.filter((x) => !a.includes(x))];
 
 /**
- * Decides what the installed extensions add to the editor. Languages Monaco already ships keep their own
- * tokenizer and configuration (an extension never degrades them); they still receive snippets.
+ * Decides what the installed extensions add to the editor. Unknown languages are registered. Languages Monaco
+ * ships only as a light tokenizer (GraphQL, Python, Go...) take the extension's grammar and configuration; those
+ * with language services (TypeScript, JSON, CSS, HTML...) keep their own. Every language can receive snippets.
  */
 export function planRegistrations(all: ExtContents[], known: Set<string>): RegistrationPlan {
   const plan: RegistrationPlan = { languages: [], configs: [], tokenizers: [], snippets: [], themes: [], grammarSources: [], fileTypes: [], warnings: [] };
@@ -49,21 +53,33 @@ export function planRegistrations(all: ExtContents[], known: Set<string>): Regis
     }
   }
   plan.languages = [...newLangs.values()];
-  plan.fileTypes = plan.languages.map((l) => ({ id: l.id, extensions: l.extensions, filenames: l.filenames }));
+  const eligible = (id: string) => newLangs.has(id) || (known.has(id) && !PROTECTED.has(id));
+
+  const types = new Map<string, { id: string; extensions: string[]; filenames: string[] }>();
+  for (const ext of all) {
+    for (const l of ext.languages) {
+      if (PROTECTED.has(l.id) || (!l.extensions.length && !l.filenames.length)) continue;
+      const t = types.get(l.id) ?? { id: l.id, extensions: [], filenames: [] };
+      t.extensions = union(t.extensions, l.extensions);
+      t.filenames = union(t.filenames, l.filenames);
+      types.set(l.id, t);
+    }
+  }
+  plan.fileTypes = [...types.values()];
 
   const usedThemeNames = new Set<string>();
   const configured = new Set<string>();
   const tokenized = new Set<string>();
   for (const ext of all) {
     for (const l of ext.languages) {
-      if (newLangs.has(l.id) && l.configuration !== undefined && !configured.has(l.id)) {
+      if (eligible(l.id) && l.configuration !== undefined && !configured.has(l.id)) {
         configured.add(l.id);
         plan.configs.push({ languageId: l.id, json: l.configuration });
       }
     }
     for (const g of ext.grammars) {
       plan.grammarSources.push({ scopeName: g.scopeName, path: g.path, content: g.content });
-      if (g.language && newLangs.has(g.language) && !tokenized.has(g.language)) {
+      if (g.language && eligible(g.language) && !tokenized.has(g.language)) {
         tokenized.add(g.language);
         plan.tokenizers.push({ languageId: g.language, scopeName: g.scopeName });
       }

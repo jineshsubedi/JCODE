@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { LspBootstrap } from './components/LspBootstrap';
+import { VsxBootstrap } from './components/VsxBootstrap';
 import { PanelLeft, PanelBottom, MessageSquareCode, Search, Cpu, FolderInput, MonitorCog } from 'lucide-react';
 import { useIdeStore } from './stores/useIdeStore';
 import { ActivityBar } from './components/ActivityBar';
@@ -58,6 +59,7 @@ export default function App() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--color-chrome)] text-[var(--color-ink-primary)]">
       <LspBootstrap />
+      <VsxBootstrap />
       {/* Compact IDE Title Bar */}
       <header className="flex h-9 shrink-0 items-center justify-between gap-4 border-b border-[var(--color-border-hairline)] bg-[var(--color-chrome)] px-3">
         <div className="flex shrink-0 items-center gap-3">

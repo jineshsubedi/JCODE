@@ -1,3 +1,26 @@
+export interface ExtensionFileType {
+  id: string;
+  extensions: string[];
+  filenames: string[];
+}
+
+let extensionFileTypes: ExtensionFileType[] = [];
+
+/** File types added by installed extensions; consulted only after the built-in ones. */
+export function setExtensionFileTypes(types: ExtensionFileType[]): void {
+  extensionFileTypes = types;
+}
+
+function extensionLanguage(filePath: string): string | null {
+  const lower = filePath.toLowerCase();
+  const base = filePath.split(/[\\/]/).pop() ?? filePath;
+  for (const t of extensionFileTypes) {
+    if (t.filenames.includes(base)) return t.id;
+    if (t.extensions.some((e) => lower.endsWith(e.toLowerCase()))) return t.id;
+  }
+  return null;
+}
+
 export function getLanguageFromPath(filePath: string): string {
   const lower = filePath.toLowerCase();
   if (lower.endsWith('.tsx') || lower.endsWith('.ts')) return 'typescript';
@@ -15,7 +38,7 @@ export function getLanguageFromPath(filePath: string): string {
   if (lower.endsWith('.yaml') || lower.endsWith('.yml')) return 'yaml';
   if (lower.endsWith('.md')) return 'markdown';
   if (lower.endsWith('.sh') || lower.endsWith('.bash')) return 'shell';
-  return 'plaintext';
+  return extensionLanguage(filePath) ?? 'plaintext';
 }
 
 export function getFileDisplayLabel(language: string): string {

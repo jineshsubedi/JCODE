@@ -20,6 +20,7 @@ import {
 import { useIdeStore } from '../stores/useIdeStore';
 import { SystemHomeView } from './SystemHomeView';
 import { LanguageServersView } from './LanguageServersView';
+import { useEditorTheme } from '../stores/useVsxStore';
 import { ModelMarketplace } from './ModelMarketplace';
 import { RuntimeManagerView } from './RuntimeManagerView';
 import { ApiClientView } from './ApiClientView';
@@ -36,6 +37,10 @@ export function EditorPane() {
   const splitEditorOpen = useIdeStore((s) => s.splitEditorOpen);
   const markdownPreviewOpen = useIdeStore((s) => s.markdownPreviewOpen);
   const settings = useIdeStore((s) => s.settings);
+  const editorTheme = useEditorTheme(settings.theme === 'dark' ? 'dark' : 'light');
+  const vsxTheme = editorTheme.startsWith('vsx:') ? editorTheme : null;
+  const editorThemeRef = useRef(editorTheme);
+  editorThemeRef.current = editorTheme;
   const activeWorkspace = useIdeStore((s) => s.activeWorkspace);
   const goToLineTarget = useIdeStore((s) => s.goToLineTarget);
   const editorActionRequest = useIdeStore((s) => s.editorActionRequest);
@@ -151,9 +156,7 @@ export function EditorPane() {
 
   const handleEditorMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
-    if (settings.theme === 'dark') {
-      monaco.editor.setTheme('opencode-dark');
-    }
+    monaco.editor.setTheme(editorThemeRef.current);
 
     editor.onDidChangeCursorPosition((e) => {
       setCursorPosition({ line: e.position.lineNumber, column: e.position.column });
@@ -456,7 +459,7 @@ export function EditorPane() {
               language={activeTab.language ?? 'plaintext'}
               original={activeTab.diffOriginal ?? ''}
               modified={activeTab.diffModified ?? ''}
-              theme={settings.theme === 'dark' ? 'vs-dark' : 'vs'}
+              theme={vsxTheme ?? (settings.theme === 'dark' ? 'vs-dark' : 'vs')}
               options={{
                 readOnly: true,
                 fontSize: settings.fontSize,
@@ -474,7 +477,7 @@ export function EditorPane() {
                 path={activeTab.path}
                 language={activeTab.language ?? 'plaintext'}
                 value={activeTab.content ?? ''}
-                theme={settings.theme === 'dark' ? 'opencode-dark' : 'vs'}
+                theme={editorTheme}
                 beforeMount={handleBeforeMount}
                 onMount={handleEditorMount}
                 onChange={(val) => updateTabContent(activeTab.id, val ?? '')}
@@ -533,7 +536,7 @@ export function EditorPane() {
                   path={`split:${secondaryTab.path}`}
                   language={secondaryTab.language ?? 'plaintext'}
                   value={secondaryTab.content ?? ''}
-                  theme={settings.theme === 'dark' ? 'opencode-dark' : 'vs'}
+                  theme={editorTheme}
                   onChange={(val) => updateTabContent(secondaryTab.id, val ?? '')}
                   options={{
                     fontSize: settings.fontSize,

@@ -1,18 +1,5 @@
-export type UiTheme = 'vs' | 'vs-dark' | 'hc-black' | 'hc-light';
-
-export interface ExtDescription {
-  id: string;
-  name: string;
-  publisher: string;
-  version: string;
-  description: string;
-  hasCode: boolean;
-  themes: Array<{ label: string; uiTheme: UiTheme; path: string }>;
-  grammars: Array<{ language?: string; scopeName: string; path: string; embeddedLanguages?: Record<string, string> }>;
-  snippets: Array<{ language: string; path: string }>;
-  languages: Array<{ id: string; aliases: string[]; extensions: string[]; filenames: string[]; configuration?: string }>;
-  support: 'data' | 'data-and-code' | 'code-only';
-}
+import type { ExtDescription, UiTheme } from '../../shared/vsxTypes.ts';
+export type { ExtDescription, UiTheme };
 
 const ID_PART = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const UI_THEMES: UiTheme[] = ['vs', 'vs-dark', 'hc-black', 'hc-light'];

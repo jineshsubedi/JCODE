@@ -1,3 +1,4 @@
+import type { VsxSearchHit } from '../../shared/vsxTypes.ts';
 import { isValidIdPart } from './manifest.ts';
 
 export interface VsxHttp {
@@ -6,16 +7,7 @@ export interface VsxHttp {
   getBytes(url: string, maxBytes: number): Promise<Buffer>;
 }
 
-export interface SearchHit {
-  id: string;
-  namespace: string;
-  name: string;
-  displayName: string;
-  version: string;
-  description: string;
-  downloads: number;
-  iconUrl?: string;
-}
+export type SearchHit = VsxSearchHit;
 
 export interface Resolved {
   version: string;

@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseJsonc } from './jsonc.ts';
-import { isValidIdPart, safeRelPath, type ExtDescription } from './manifest.ts';
+import type { ExtContents, InstalledExt } from '../../shared/vsxTypes.ts';
+import { isValidIdPart, safeRelPath } from './manifest.ts';
 import { readVsix } from './vsix.ts';
 
 export class VsxError extends Error {
@@ -11,19 +12,7 @@ export class VsxError extends Error {
   }
 }
 
-export interface InstalledExt extends ExtDescription {
-  installedAt: string;
-  warnings: string[];
-}
-
-export interface ExtContents {
-  id: string;
-  themes: Array<{ label: string; uiTheme: string; json: unknown }>;
-  grammars: Array<{ language?: string; scopeName: string; path: string; content: string; embeddedLanguages?: Record<string, string> }>;
-  snippets: Array<{ language: string; json: unknown }>;
-  languages: Array<{ id: string; aliases: string[]; extensions: string[]; filenames: string[]; configuration?: unknown }>;
-  warnings: string[];
-}
+export type { InstalledExt, ExtContents };
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*\.[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

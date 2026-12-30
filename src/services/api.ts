@@ -12,6 +12,7 @@ import type {
   TerminalEntry,
   WorkspaceEntry,
 } from '../types/ide';
+import type { ExtContents, InstalledExt, VsxSearchHit } from '../../shared/vsxTypes';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -150,6 +151,23 @@ export const api = {
 
   installLspServer: (id: string, confirmed: true) =>
     requestJson<{ ok: boolean }>('/api/lsp/install', { method: 'POST', body: JSON.stringify({ id, confirmed }) }),
+
+  searchExtensions: (q: string) =>
+    requestJson<{ hits: VsxSearchHit[] }>(`/api/extensions/search?q=${encodeURIComponent(q)}`),
+
+  listInstalledExtensions: () => requestJson<{ extensions: InstalledExt[] }>('/api/extensions/installed'),
+
+  getExtensionContents: (id: string) =>
+    requestJson<ExtContents>(`/api/extensions/installed/${encodeURIComponent(id)}/contents`),
+
+  installExtension: (namespace: string, name: string, version: string | undefined, confirmed: true) =>
+    requestJson<{ extension: InstalledExt }>('/api/extensions/install', {
+      method: 'POST',
+      body: JSON.stringify({ namespace, name, version, confirmed }),
+    }),
+
+  uninstallExtension: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/extensions/installed/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   listConversations: () =>
     requestJson<{ conversations: ConversationSummary[]; lastConversationId: string | null }>('/api/conversations'),

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { OpenVsxPanel } from './OpenVsxPanel';
 import { Globe, Database, Cpu, Copy, Check, ChevronDown, ChevronRight, Terminal } from 'lucide-react';
 import { useIdeStore } from '../../stores/useIdeStore';
 import { useExtensionsStore } from '../../stores/useExtensionsStore';
@@ -14,6 +15,7 @@ export function ExtensionsSidebar() {
 
   const installedMap = useExtensionsStore((s) => s.installed);
   const setInstalled = useExtensionsStore((s) => s.setInstalled);
+  const [source, setSource] = useState<'tools' | 'openvsx'>('tools');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'installed' | 'available'>('all');
   const [stackFilter, setStackFilter] = useState<'all' | ExtensionStack>('all');
@@ -60,8 +62,35 @@ export function ExtensionsSidebar() {
     });
   }, [installedMap, search, statusFilter, stackFilter]);
 
+  const sourceTabs = (
+    <div role="tablist" aria-label="Extension source" className="flex gap-1 border-b border-[var(--color-border-hairline)] p-1.5 text-[11px]">
+      {([['tools', 'Dev Tools'], ['openvsx', 'Open VSX']] as const).map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={source === id}
+          onClick={() => setSource(id)}
+          className={`flex-1 rounded px-2 py-1 font-medium ${source === id ? 'bg-[var(--color-elevated)] text-[var(--color-ink-primary)]' : 'text-[var(--color-ink-muted)] hover:text-[var(--color-ink-secondary)]'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (source === 'openvsx') {
+    return (
+      <div className="flex h-full flex-col">
+        {sourceTabs}
+        <OpenVsxPanel />
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col">
+      {sourceTabs}
       <div className="flex items-center justify-between border-b border-[var(--color-border-hairline)] px-3 py-2">
         <span className="text-xs font-semibold tracking-wide text-[var(--color-ink-secondary)]">
           Extensions

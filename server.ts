@@ -15,6 +15,7 @@ import { streamOllamaPull } from './server/pullStream.ts';
 import { createRequestGuard } from './server/auth.ts';
 import { attachLspSocket } from './server/lsp/socket.ts';
 import { registerLspRoutes } from './server/lsp/routes.ts';
+import { registerVsxRoutes } from './server/vsx/routes.ts';
 import { attachTerminalSocket } from './server/terminal/socket.ts';
 import { createTerminalManager } from './server/terminal/sessions.ts';
 import { sanitizedChildEnv } from './server/childEnv.ts';
@@ -890,6 +891,7 @@ async function startServer() {
   });
 
   registerLspRoutes(app, { dataDir: DATA_ROOT, resolveCwd: resolveWorkspaceRoot });
+  registerVsxRoutes(app, { dir: path.join(DATA_ROOT, 'extensions'), baseUrl: process.env.OPENCODE_OPENVSX_URL || undefined });
 
   // --- Built-in REST API Client proxy (SSRF-safe) ---
   app.post('/api/rest/send', async (req, res) => {

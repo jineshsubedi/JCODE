@@ -1,6 +1,6 @@
 import { Unzip, UnzipInflate } from 'fflate';
-import { parseJsonc } from './jsonc';
-import { describeExtension, safeRelPath, type ExtDescription } from './manifest';
+import { parseJsonc } from './jsonc.ts';
+import { describeExtension, safeRelPath, type ExtDescription } from './manifest.ts';
 
 export const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;

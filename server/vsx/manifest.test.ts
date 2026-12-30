@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeExtension } from './manifest';
+import { describeExtension } from './manifest.ts';
 
 const base = { name: 'pack', publisher: 'acme', version: '1.2.3', description: 'A pack' };
 

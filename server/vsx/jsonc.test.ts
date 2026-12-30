@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseJsonc } from './jsonc';
+import { parseJsonc } from './jsonc.ts';
 
 test('plain JSON parses', () => assert.deepEqual(parseJsonc('{"a":[1,2]}'), { a: [1, 2] }));
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync, strToU8 } from 'fflate';
-import { readVsix, MAX_FILE_BYTES } from './vsix';
+import { readVsix, MAX_FILE_BYTES } from './vsix.ts';
 
 const pkg = (extra: object) => ({ name: 'pack', publisher: 'acme', version: '1.0.0', ...extra });
 const zip = (entries: Record<string, string | Uint8Array>) =>

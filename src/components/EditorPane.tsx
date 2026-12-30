@@ -38,7 +38,7 @@ export function EditorPane() {
   const markdownPreviewOpen = useIdeStore((s) => s.markdownPreviewOpen);
   const settings = useIdeStore((s) => s.settings);
   const editorTheme = useEditorTheme(settings.theme === 'dark' ? 'dark' : 'light');
-  const vsxTheme = editorTheme.startsWith('vsx:') ? editorTheme : null;
+  const vsxTheme = editorTheme.startsWith('vsx-') ? editorTheme : null;
   const editorThemeRef = useRef(editorTheme);
   editorThemeRef.current = editorTheme;
   const activeWorkspace = useIdeStore((s) => s.activeWorkspace);

@@ -55,10 +55,15 @@ test('grammars without a language (injections, includes) are only kept as source
   assert.equal(p.grammarSources.length, 1);
 });
 
-test('themes get stable unique names and keep their theme data', () => {
-  const ext: ExtContents = { ...empty('acme.pack'), themes: [{ label: 'Night', uiTheme: 'vs-dark', json: { colors: {} } }] };
+test('themes get stable unique names Monaco accepts (letters, digits, hyphens) and keep their data', () => {
+  const ext: ExtContents = { ...empty('acme.pack'), themes: [{ label: 'Night', uiTheme: 'vs-dark', json: { colors: {} } }, { label: 'Night!', uiTheme: 'vs', json: {} }, { label: 'Dark+ (Modern)', uiTheme: 'vs-dark', json: {} }] };
   const p = planRegistrations([ext], known);
-  assert.deepEqual(p.themes.map((t) => [t.name, t.label, t.extId, t.uiTheme]), [['vsx:acme.pack:Night', 'Night', 'acme.pack', 'vs-dark']]);
+  assert.deepEqual(p.themes.map((t) => [t.name, t.label, t.extId, t.uiTheme]), [
+    ['vsx-acme-pack-night', 'Night', 'acme.pack', 'vs-dark'],
+    ['vsx-acme-pack-night-2', 'Night!', 'acme.pack', 'vs'],
+    ['vsx-acme-pack-dark-modern', 'Dark+ (Modern)', 'acme.pack', 'vs-dark'],
+  ]);
+  for (const t of p.themes) assert.match(t.name, /^[a-z0-9-]+$/i);
 });
 
 test('snippet files with nothing usable add no provider; warnings are collected', () => {

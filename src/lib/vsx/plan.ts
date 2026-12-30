@@ -22,6 +22,8 @@ const VSCODE_TO_MONACO: Record<string, string> = {
   jsonc: 'json',
 };
 
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
 const union = (a: string[], b: string[]) => [...a, ...b.filter((x) => !a.includes(x))];
 
 /**
@@ -49,6 +51,7 @@ export function planRegistrations(all: ExtContents[], known: Set<string>): Regis
   plan.languages = [...newLangs.values()];
   plan.fileTypes = plan.languages.map((l) => ({ id: l.id, extensions: l.extensions, filenames: l.filenames }));
 
+  const usedThemeNames = new Set<string>();
   const configured = new Set<string>();
   const tokenized = new Set<string>();
   for (const ext of all) {
@@ -71,7 +74,12 @@ export function planRegistrations(all: ExtContents[], known: Set<string>): Regis
       if (items.length) plan.snippets.push({ languageId, items });
     }
     for (const t of ext.themes) {
-      plan.themes.push({ name: `vsx:${ext.id}:${t.label}`, label: t.label, extId: ext.id, uiTheme: t.uiTheme, json: t.json });
+      // Monaco only accepts letters, digits and hyphens in a theme name.
+      const stem = `vsx-${slug(ext.id)}-${slug(t.label) || 'theme'}`;
+      let name = stem;
+      for (let n = 2; usedThemeNames.has(name); n++) name = `${stem}-${n}`;
+      usedThemeNames.add(name);
+      plan.themes.push({ name, label: t.label, extId: ext.id, uiTheme: t.uiTheme, json: t.json });
     }
   }
   return plan;

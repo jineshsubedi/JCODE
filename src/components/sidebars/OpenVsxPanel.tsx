@@ -17,8 +17,8 @@ function summary(e: InstalledExt): string {
 
 export function OpenVsxPanel() {
   const { hits, searching, searched, searchError, installed, installing, actionError, themes, warnings, selectedTheme } = useVsxStore();
-  const { search, install, uninstall, selectTheme } = useVsxStore.getState();
-  const [query, setQuery] = useState('');
+  const { search, install, uninstall, selectTheme, setQuery } = useVsxStore.getState();
+  const query = useVsxStore((s) => s.query);
   const [confirming, setConfirming] = useState<string | null>(null);
   const installedIds = new Set(installed.map((e) => e.id));
 
@@ -43,7 +43,7 @@ export function OpenVsxPanel() {
           />
           <button
             type="submit"
-            aria-label="Search"
+            aria-label="Run search"
             disabled={searching || !query.trim()}
             className="rounded bg-[var(--color-accent)] px-2.5 text-white disabled:opacity-50"
           >

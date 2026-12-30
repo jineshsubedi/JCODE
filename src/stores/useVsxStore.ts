@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { ExtContents, InstalledExt, VsxSearchHit } from '../../shared/vsxTypes';
 import { api } from '../services/api';
 import { applyInstalled } from '../lib/vsx/runtime';
+import { getLanguageFromPath } from '../lib/language';
 import { useIdeStore } from './useIdeStore';
 
 const THEME_KEY = 'opencode.vsx.colorTheme';
@@ -14,6 +15,11 @@ export interface VsxTheme {
 }
 
 interface VsxState {
+  /** Which list the Extensions sidebar shows; kept here so switching sidebars does not reset it. */
+  source: 'tools' | 'openvsx';
+  query: string;
+  setSource: (s: 'tools' | 'openvsx') => void;
+  setQuery: (q: string) => void;
   hits: VsxSearchHit[];
   searching: boolean;
   searched: boolean;
@@ -48,6 +54,10 @@ const writeTheme = (v: string | null): void => {
 };
 
 export const useVsxStore = create<VsxState>((set, get) => ({
+  source: 'tools',
+  query: '',
+  setSource: (source) => set({ source }),
+  setQuery: (query) => set({ query }),
   hits: [],
   searching: false,
   searched: false,
@@ -83,6 +93,14 @@ export const useVsxStore = create<VsxState>((set, get) => ({
       const plan = await applyInstalled(contents);
       const themes = plan.themes.map((t) => ({ name: t.name, label: t.label, extId: t.extId, uiTheme: t.uiTheme }));
       set({ installed: extensions, themes, warnings: plan.warnings });
+      // File types may have changed: re-detect the language of open tabs that were plain text.
+      useIdeStore.setState((st) => ({
+        tabs: st.tabs.map((t) => {
+          if (t.kind !== 'file' || !t.path || (t.language && t.language !== 'plaintext')) return t;
+          const language = getLanguageFromPath(t.path);
+          return language === t.language ? t : { ...t, language };
+        }),
+      }));
       const sel = get().selectedTheme;
       if (sel && !themes.some((t) => t.name === sel)) get().selectTheme(null); // its extension is gone
     } catch {

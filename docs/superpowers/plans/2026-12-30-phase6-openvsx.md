@@ -12,9 +12,9 @@
 
 ## Global Constraints
 
-- The only network use is the user pressing Search / confirming Install. Host is fixed to `https://open-vsx.org` (overridable only by the launcher's env var `OPENCODE_OPENVSX_URL`, never by the browser). Download URLs from API responses must be on that same origin.
+- The only network use is the user pressing Search / confirming Install. Host is fixed to `https://open-vsx.org` (overridable only by the launcher's env var `OPENCODE_OPENVSX_URL`, never by the browser). API, metadata and checksum requests never leave that origin, and the download URL the API names must be on it. *Ruling:* the `.vsix` download itself may be redirected (https only, 4 hops) to the registry's file storage, because its bytes are verified against the sha256 fetched from open-vsx.org; the checksum protects against a CDN or transit fault, while TLS to open-vsx.org remains the trust anchor.
 - Install needs `confirmed: true`. Extension ids (`namespace`, `name`, `version`) are validated against `^[A-Za-z0-9][A-Za-z0-9._-]*$` before use in URLs or paths.
-- **Never execute anything from an extension.** Only declared data files are extracted; `main`/`browser`, scripts and everything else are ignored. Zip entries with absolute/`..` paths, symlinks or oversize are refused; caps: 50 MB archive, 5 MB per extracted file, 200 files.
+- **Never execute anything from an extension.** Only declared data files are extracted; `main`/`browser`, scripts and everything else are ignored. Entries are never materialized by name: only the files `package.json` declares are inflated (streamed, aborted at 5 MB of real output, so lying zip headers do not help) and written to paths we compute. *Ruling:* zip symlink entries therefore cannot do anything and are not specially refused. Caps: 50 MB archive, 5 MB per extracted file, 200 declared files.
 - sha256 from Open VSX's metadata must match the downloaded bytes or nothing is installed. Install is atomic (temp dir, then rename).
 - Workbench chrome keeps the app's light/dark theme; an extension theme styles the **editor** only.
 - Extensions with no data contribution are "Not supported (needs code)"; ones with data plus code install with a visible "code features not available" note.
@@ -26,7 +26,7 @@
 - Declared contribution path escaping the extension (`../../etc/passwd`) must not be read.
 - Hash mismatch / truncated download / redirect to another host must install nothing.
 - JSONC theme and snippet files (comments, trailing commas, BOM), themes using `include`, `%key%` titles from `package.nls.json`.
-- A hostile grammar (catastrophic regex) must not freeze typing: lines over 2000 chars are left untokenized, tokenization has a time limit per line.
+- A hostile grammar must not freeze typing: lines over 2000 chars are left untokenized and tokenization has a 50 ms limit per line. *Known limit:* one runaway regex inside a single Oniguruma match cannot be interrupted.
 - Uninstall removes the files and everything the extension registered; a theme that is uninstalled while selected falls back to the app theme.
 
 ---

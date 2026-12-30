@@ -81,8 +81,8 @@ export async function applyInstalled(contents: ExtContents[]): Promise<Registrat
   for (const t of plan.themes) {
     try {
       monaco.editor.defineTheme(t.name, toMonacoTheme(t.json as never, t.uiTheme));
-    } catch {
-      plan.warnings.push(`Theme ${t.label} could not be applied.`);
+    } catch (err) {
+      plan.warnings.push(`Theme ${t.label} could not be applied (${err instanceof Error ? err.message : 'invalid theme'}).`);
     }
   }
   return plan;

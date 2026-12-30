@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { OpenVsxPanel } from './OpenVsxPanel';
+import { useVsxStore } from '../../stores/useVsxStore';
 import { Globe, Database, Cpu, Copy, Check, ChevronDown, ChevronRight, Terminal } from 'lucide-react';
 import { useIdeStore } from '../../stores/useIdeStore';
 import { useExtensionsStore } from '../../stores/useExtensionsStore';
@@ -15,7 +16,8 @@ export function ExtensionsSidebar() {
 
   const installedMap = useExtensionsStore((s) => s.installed);
   const setInstalled = useExtensionsStore((s) => s.setInstalled);
-  const [source, setSource] = useState<'tools' | 'openvsx'>('tools');
+  const source = useVsxStore((s) => s.source);
+  const setSource = useVsxStore((s) => s.setSource);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'installed' | 'available'>('all');
   const [stackFilter, setStackFilter] = useState<'all' | ExtensionStack>('all');
